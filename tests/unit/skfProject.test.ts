@@ -907,11 +907,26 @@ describe("SketchForge .skf project packages", () => {
     await expect(importSkfProject(exported)).resolves.toMatchObject({ projectName: "Round trip" });
   });
 
-  it("refuses to create an .skf package that its reader cannot reopen", async () => {
-    const oversizedName = "x".repeat(SKF_LIMITS.projectJsonBytes);
+  it.each([["skf", exportSkfProject], ["lyl", exportLylProject]] as const)(
+    "round-trips a %s package with project.json larger than 64 MiB",
+    async (_flavor, exportProject) => {
+      const projectName = "x".repeat(64 * 1024 * 1024);
+      const exported = await exportProject(input([shape("box")], { projectName }));
+      expect(unzipSync(exported)["project.json"].byteLength).toBeGreaterThan(64 * 1024 * 1024);
+      const restored = await importSkfProject(exported);
+      expect(restored.projectName.length).toBe(projectName.length);
+      expect(restored.shapes[0].id).toBe("box-1");
+      expect(restored.history).toHaveLength(1);
+    },
+    30_000,
+  );
 
-    await expect(exportSkfProject(input([shape("box")], { projectName: oversizedName })))
-      .rejects.toThrow("Project data exceeds the 64 MB .skf limit");
+  it("rejects oversized project JSON before expanding untrusted ZIP data", async () => {
+    const bytes = zipSync({ "project.json": strToU8("{}") });
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const centralOffset = view.getUint32(bytes.byteLength - 22 + 16, true);
+    view.setUint32(centralOffset + 24, SKF_LIMITS.expandedBytes + 1, true);
+    await expect(importSkfProject(bytes)).rejects.toThrow("1 GB safety limit");
   });
 
   it("migrates the documented v0 JSON project without changing IDs", async () => {

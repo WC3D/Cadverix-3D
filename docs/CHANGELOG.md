@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.40.2
+
+- Removed the separate 64 MB project JSON limit from autosave and SKF/LYL export/import while retaining archive safety limits.
+- Added package round-trip and browser regression coverage for saved project JSON above 64 MiB.
+- Updated application/package versions, the README badge, and SKF `createdWithVersion` metadata to **1.40.2**. Document format and minimum-reader versions are unchanged.
+
 ## 1.40.0
 
 - Updated the application/package versions, README badge, and SKF `createdWithVersion` metadata to **1.40.0**. SKF format and minimum-reader versions are unchanged.

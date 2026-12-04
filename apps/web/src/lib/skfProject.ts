@@ -31,7 +31,7 @@ export const SKF_HYBRID_FORMAT_VERSION = 4;
 export const SKF_PARAMETRIC_FORMAT_VERSION = 5;
 export const SKF_MINIMUM_READER_VERSION = 2;
 export const SKF_OLDEST_READABLE_FORMAT_VERSION = 1;
-export const SKF_CREATED_WITH_VERSION = "1.40.0";
+export const SKF_CREATED_WITH_VERSION = "1.40.2";
 export const SKF_MEDIA_TYPE = "application/vnd.sketchforge.project+zip";
 export const LYL_MEDIA_TYPE = "application/vnd.layerling.project+zip";
 
@@ -62,7 +62,6 @@ const PROJECT_PACKAGE_FLAVORS = {
 export const SKF_LIMITS = {
   archiveBytes: 512 * 1024 * 1024,
   expandedBytes: 1024 * 1024 * 1024,
-  projectJsonBytes: 64 * 1024 * 1024,
   assetBytes: MAX_PROJECT_ASSET_BYTES,
   entries: 4096,
   states: 5001,
@@ -1041,15 +1040,17 @@ async function exportProjectPackage(input: SkfProjectExportInput, flavor: Projec
       sketchPlacementWorkplane,
     },
   };
-  const projectJson = strToU8(JSON.stringify(document));
-  if (projectJson.byteLength > SKF_LIMITS.projectJsonBytes) {
-    throw new Error(`Project data exceeds the 64 MB .${flavor} limit. Export with fewer history steps or simplify the project.`);
+  builder.files["project.json"] = strToU8(JSON.stringify(document));
+  const expandedBytes = Object.values(builder.files).reduce((total, bytes) => total + bytes.byteLength, 0);
+  if (expandedBytes > SKF_LIMITS.expandedBytes) {
+    throw new Error(`Project exceeds the 1 GB .${flavor} expanded-data safety limit. Export with fewer history steps or simplify the project.`);
   }
-  builder.files["project.json"] = projectJson;
   if (Object.keys(builder.files).length > SKF_LIMITS.entries) {
     throw new Error(`Project has too many stored assets for the .${flavor} format. Export with fewer history steps.`);
   }
-  return zipAsync(Object.fromEntries(Object.entries(builder.files).sort(([a], [b]) => a.localeCompare(b))), input.compressionLevel);
+  const archive = await zipAsync(Object.fromEntries(Object.entries(builder.files).sort(([a], [b]) => a.localeCompare(b))), input.compressionLevel);
+  inspectZipBeforeExpansion(archive);
+  return archive;
 }
 
 export function exportSkfProject(input: SkfProjectExportInput) {
@@ -1101,10 +1102,7 @@ function inspectZipBeforeExpansion(bytes: Uint8Array) {
     if (!safeArchivePath(name) || names.has(name)) throw new Error(".skf package contains an unsafe or duplicate file path");
     names.add(name);
     if (expanded > SKF_LIMITS.assetBytes && name !== "project.json") throw new Error(`Asset '${name}' exceeds the expansion limit`);
-    if (name === "project.json") {
-      hasProject = true;
-      if (expanded > SKF_LIMITS.projectJsonBytes) throw new Error("project.json exceeds the supported size limit");
-    }
+    if (name === "project.json") hasProject = true;
     expandedBytes += expanded;
     if (expandedBytes > SKF_LIMITS.expandedBytes) throw new Error(".skf package expands beyond the 1 GB safety limit");
     offset = end;
@@ -1949,7 +1947,7 @@ export async function importSkfProject(input: ArrayBuffer | Uint8Array, options:
   const bytes = skfInputBytes(input);
   const prefix = strFromU8(bytes.subarray(0, Math.min(bytes.length, 64))).trimStart();
   if (prefix.startsWith("{")) {
-    if (bytes.byteLength > SKF_LIMITS.projectJsonBytes) throw new Error("Legacy .skf JSON exceeds the supported size limit");
+    if (bytes.byteLength > SKF_LIMITS.expandedBytes) throw new Error("Legacy .skf JSON exceeds the 1 GB safety limit");
     let raw: unknown;
     try {
       raw = JSON.parse(strFromU8(bytes));

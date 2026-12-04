@@ -65,7 +65,7 @@ Cadverix 3D inspects ZIP metadata before expansion and validates the entire proj
 
 Opening a valid `.skf` creates a new local project. It does not overwrite the project that is currently open. The imported project is then saved through the existing dashboard, thumbnail, IndexedDB, history, and editor lifecycle.
 
-Current safety limits are 512 MB compressed, 1 GB expanded, 256 MB per asset, 64 MB for `project.json`, 4,096 archive entries, 100,000 object nodes per state, and 5,001 distinct states. The live editor has no 64 MB undo-history cap, including in local installations. It retains at most 5,000 history entries, subject to the project's Saved history setting and available memory/storage. Unlimited retains all history within that entry ceiling; exported packages must still satisfy the separate archive safety limits above.
+Current safety limits are 512 MB compressed, 1 GB expanded in total (including `project.json`), 256 MB per asset, 4,096 archive entries, 100,000 object nodes per state, and 5,001 distinct states. There is no separate 64 MB limit on `project.json`, autosave, or undo history, including in local installations. The live editor retains at most 5,000 history entries, subject to the project's Saved history setting and available memory/storage. Unlimited retains all history within that entry ceiling; exported packages must still satisfy the archive safety limits above. Older readers that enforce the former 64 MB JSON limit cannot open larger packages.
 
 Each state accepts at most 200 workplane notes and 2,000 UTF-16 code units per note. Invalid accessory note data is normalized or ignored instead of making otherwise valid CAD geometry unreadable.
 

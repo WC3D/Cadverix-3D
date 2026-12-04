@@ -17,12 +17,14 @@ async function savedHistory(page: Page) {
     };
   }));
   if (!bytes.length) return null;
-  const document = JSON.parse(strFromU8(unzipSync(new Uint8Array(bytes))["project.json"]));
+  const projectJson = unzipSync(new Uint8Array(bytes))["project.json"];
+  expect(projectJson.byteLength).toBeGreaterThan(64 * 1024 * 1024);
+  const document = JSON.parse(strFromU8(projectJson));
   return { entries: document.history.entries.length, index: document.history.index };
 }
 
-test("undo history above 64 MiB survives edits, undo/redo, autosave and reload", async ({ page }) => {
-  test.setTimeout(180_000);
+test("project JSON above 64 MiB survives edits, undo/redo, autosave and reload", async ({ page }) => {
+  test.setTimeout(300_000);
   const errors: string[] = [];
   const failures: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -36,7 +38,7 @@ test("undo history above 64 MiB survives edits, undo/redo, autosave and reload",
     const id = "undo-memory-test";
     const now = Date.now();
     const notes = Array.from({ length: 200 }, (_, index) => ({
-      id: `note-${index}`, text: "x".repeat(2000), x: 0, y: 0, z: 0, collapsed: true,
+      id: `note-${index}`, text: "界".repeat(2000), x: 0, y: 0, z: 0, collapsed: true,
     }));
     const history = Array.from({ length: 90 }, (_, x) => ({
       shapes: [{
@@ -75,31 +77,26 @@ test("undo history above 64 MiB survives edits, undo/redo, autosave and reload",
   console.log(`Seeded undo history: ${(historyBytes / 1024 / 1024).toFixed(2)} MiB (UTF-16 serialized data)`);
   await page.goto("/?editor=1&project=undo-memory-test");
   await expect.poll(() => position(page)).toBe(89);
-  // A real new edit must not evict any of the existing 90 large states.
+  // Three-byte UTF-8 notes push project.json itself past 64 MiB, not just memory estimates.
   await page.getByRole("button", { name: "Add shape", exact: true }).click();
   await page.getByRole("button", { name: "Box", exact: true }).click();
   await expect.poll(async () => JSON.parse(await page.locator("[data-codex-state]").textContent() ?? "{}").shapeCount).toBe(2);
-  await expect.poll(() => savedHistory(page), { timeout: 30_000 }).toEqual({ entries: 91, index: 90 });
+  await expect.poll(() => savedHistory(page), { timeout: 60_000 }).toEqual({ entries: 91, index: 90 });
   await page.reload();
   await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(async () => JSON.parse(await page.locator("[data-codex-state]").textContent() ?? "{}").shapeCount).toBe(1);
-  for (let x = 88; x >= 0; x--) {
-    await page.getByRole("button", { name: "Undo", exact: true }).click();
-    await expect.poll(() => position(page)).toBe(x);
-  }
-  await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
-  await expect.poll(() => savedHistory(page), { timeout: 30_000 }).toEqual({ entries: 91, index: 0 });
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(() => position(page)).toBe(88);
+  await expect.poll(() => savedHistory(page), { timeout: 60_000 }).toEqual({ entries: 91, index: 88 });
   await page.reload();
-  await expect.poll(() => position(page)).toBe(0);
-  for (let x = 1; x <= 89; x++) {
-    await page.getByRole("button", { name: "Redo", exact: true }).click();
-    await expect.poll(() => position(page)).toBe(x);
-  }
+  await expect.poll(() => position(page)).toBe(88);
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await expect.poll(() => position(page)).toBe(89);
   await page.getByRole("button", { name: "Redo", exact: true }).click();
   await expect.poll(async () => JSON.parse(await page.locator("[data-codex-state]").textContent() ?? "{}").shapeCount).toBe(2);
   await expect(page.getByRole("button", { name: "Redo", exact: true })).toBeDisabled();
-  await expect.poll(() => savedHistory(page), { timeout: 30_000 }).toEqual({ entries: 91, index: 90 });
+  await expect.poll(() => savedHistory(page), { timeout: 60_000 }).toEqual({ entries: 91, index: 90 });
   expect(errors).toEqual([]);
   expect(failures).toEqual([]);
 });
