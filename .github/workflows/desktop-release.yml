@@ -36,7 +36,7 @@ jobs:
             artifact: desktop-macos-x64
             arch: x64
           - platform: macos
-            runner: macos-14
+            runner: macos-15
             artifact: desktop-macos-arm64
             arch: arm64
     runs-on: ${{ matrix.runner }}
