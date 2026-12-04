@@ -1,4 +1,4 @@
-// Stages the occt-wasm runtime (Emscripten glue + 22 MB WASM) into the web app's
+// Stages the occt-wasm runtime (Emscripten glue + WASM) into the web app's
 // public/ folder so the STEP exporter can load it lazily at runtime. The kernel is
 // imported via a webpackIgnore dynamic import from /occt/, deliberately bypassing
 // the Next.js bundler — Emscripten glue does not survive bundling. The copied files

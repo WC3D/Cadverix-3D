@@ -26,11 +26,35 @@ import { DEFAULT_SPRING_QUALITY, DEFAULT_SPRING_TURNS, DEFAULT_SPRING_WIRE, spri
 import { DEFAULT_HONEYCOMB_CELL_SIZE, DEFAULT_HONEYCOMB_FRAME_WIDTH, DEFAULT_HONEYCOMB_WALL_THICKNESS, normalizeHoneycombCellSize, normalizeHoneycombFrameWidth, normalizeHoneycombWallThickness } from "@/lib/honeycombGeometry";
 import { teardropHeightForTipAngle } from "@/lib/teardropGeometry";
 import { DEFAULT_BENT_TUBE_SEGMENTS } from "@/lib/bentTubeGeometry";
+import { enclosureShapeFields } from "@/lib/enclosureShapeFields";
+import { portPresetSize } from "@/lib/portGeometry";
+import { mechanicalShapeFields } from "@/lib/mechanicalShapeFields";
+import { normalizePulleyTeeth, pulleyFootprint, pulleySizedPatch } from "@/lib/pulleySettings";
+import { practicalShapeFields } from "@/lib/practicalShapeSettings";
 import type { ShapeAsset, ShapeCustomization, ShapeKind, WorkplaneShape } from "@/types/sketchforge";
 
 export type ToolbarShapeAsset = ShapeAsset & { menuIcon: string };
 
 export const toolbarShapeAssets: ToolbarShapeAsset[] = [
+  { id: "tag", name: "Name / icon tag", src: "assets/cadverix/shapes/tag.svg", menuIcon: "assets/cadverix/shapes/tag.svg", kind: "tag", color: "#438d83" },
+  { id: "qr-code", name: "QR code", src: "assets/cadverix/shapes/qr-code.svg", menuIcon: "assets/cadverix/shapes/qr-code.svg", kind: "qrCode", color: "#777777" },
+  { id: "loft", name: "Transition loft", src: "assets/cadverix/shapes/loft.svg", menuIcon: "assets/cadverix/shapes/loft.svg", kind: "loft", color: "#547caa" },
+  { id: "vase", name: "Vase", src: "assets/cadverix/shapes/vase.svg", menuIcon: "assets/cadverix/shapes/vase.svg", kind: "vase", color: "#b07894" },
+  { id: "double-countersink", name: "Double countersink", src: "assets/cadverix/shapes/double-countersink.svg", menuIcon: "assets/cadverix/shapes/double-countersink.svg", kind: "doubleCountersink", color: "#8a98a6", hole: true },
+  { id: "finishing-washer", name: "Finishing washer", src: "assets/cadverix/shapes/finishing-washer.svg", menuIcon: "assets/cadverix/shapes/finishing-washer.svg", kind: "finishingWasher", color: "#81909d" },
+  { id: "flat-spring", name: "Flat spring", src: "assets/cadverix/shapes/flat-spring.svg", menuIcon: "assets/cadverix/shapes/flat-spring.svg", kind: "flatSpring", color: "#667784" },
+  { id: "ruler", name: "Printable ruler", src: "assets/cadverix/shapes/ruler.svg", menuIcon: "assets/cadverix/shapes/ruler.svg", kind: "ruler", color: "#c9a848" },
+  { id: "gridfinity", name: "Gridfinity", src: "assets/cadverix/shapes/gridfinity.svg", menuIcon: "assets/cadverix/shapes/gridfinity.svg", kind: "gridfinity", color: "#4f7fa8" },
+  { id: "hinge", name: "Print-in-place hinge", src: "assets/cadverix/shapes/hinge.svg", menuIcon: "assets/cadverix/shapes/hinge.svg", kind: "hinge", color: "#3f8f6b" },
+  { id: "curved-cone", name: "Curved Cone", src: "assets/cadverix/shapes/curved-cone.svg", menuIcon: "assets/cadverix/shapes/curved-cone.svg", kind: "curvedCone", color: "#9b59b6" },
+  { id: "paraboloid", name: "Paraboloid", src: "assets/cadverix/shapes/paraboloid.svg", menuIcon: "assets/cadverix/shapes/paraboloid.svg", kind: "paraboloid", color: "#8fdc5a" },
+  { id: "pulley", name: "GT2 Pulley", src: "assets/cadverix/shapes/pulley.svg", menuIcon: "assets/cadverix/shapes/pulley.svg", kind: "pulley", color: "#8a96a3" },
+  { id: "hirth", name: "Hirth Joint", src: "assets/cadverix/shapes/hirth.svg", menuIcon: "assets/cadverix/shapes/hirth.svg", kind: "hirth", color: "#7d8f9e" },
+  { id: "knurl", name: "Knurled grip", src: "assets/cadverix/shapes/knurl.svg", menuIcon: "assets/cadverix/shapes/knurl.svg", kind: "knurl", color: "#7a8a99" },
+  { id: "screw-boss", name: "Screw boss", src: "assets/cadverix/shapes/screw-boss.svg", menuIcon: "assets/cadverix/shapes/screw-boss.svg", kind: "screwBoss", color: "#8c7b6b" },
+  { id: "snap-fit", name: "Snap-fit", src: "assets/cadverix/shapes/snap-fit.svg", menuIcon: "assets/cadverix/shapes/snap-fit.svg", kind: "snapFit", color: "#4f8f7a" },
+  { id: "rib", name: "Rib / gusset", src: "assets/cadverix/shapes/rib.svg", menuIcon: "assets/cadverix/shapes/rib.svg", kind: "rib", color: "#7b8794" },
+  { id: "port", name: "Connector opening", src: "assets/cadverix/shapes/port.svg", menuIcon: "assets/cadverix/shapes/port.svg", kind: "port", color: "#5b7d99", hole: true },
   { id: "box", name: "Box", src: "assets/sketchforge/shape-icons-gray/box.png", menuIcon: "assets/sketchforge/shape-icons-gray/box.png", kind: "box", color: "#d41721" },
   { id: "rounded-box", name: "Rounded Box", src: "assets/sketchforge/shape-icons-gray/rounded-box.svg", menuIcon: "assets/sketchforge/shape-icons-gray/rounded-box.svg", kind: "roundedBox", color: "#d94a32" },
   { id: "cylinder", name: "Cylinder", src: "assets/sketchforge/shape-icons-gray/cylinder.png", menuIcon: "assets/sketchforge/shape-icons-gray/cylinder.png", kind: "cylinder", color: "#d97813" },
@@ -61,11 +85,30 @@ export const toolbarShapeAssets: ToolbarShapeAsset[] = [
   { id: "bent-tube", name: "Bent Tube", src: "assets/cadverix/shapes/bent-tube.svg", menuIcon: "assets/cadverix/shapes/bent-tube.svg", kind: "bentTube", color: "#3d91a8" },
 ];
 
-const GENERATOR_KINDS: ReadonlySet<ShapeKind> = new Set(["gear", "screw", "washer", "nut", "spring", "honeycomb", "bentTube"]);
+const GENERATOR_KINDS: ReadonlySet<ShapeKind> = new Set(["gear", "screw", "washer", "nut", "spring", "honeycomb", "bentTube", "screwBoss", "snapFit", "rib", "port", "pulley", "hirth", "knurl", "curvedCone", "paraboloid", "gridfinity", "hinge", "doubleCountersink", "finishingWasher", "flatSpring", "ruler", "loft", "vase", "tag", "qrCode"]);
 export const toolbarBasicShapeAssets = toolbarShapeAssets.filter((asset) => !GENERATOR_KINDS.has(asset.kind));
 export const toolbarGeneratorAssets = toolbarShapeAssets.filter((asset) => GENERATOR_KINDS.has(asset.kind));
 
 export function shapeAssetDefaultDimensions(kind: ShapeKind) {
+  if (kind === "tag") return { width: 70, depth: 24, height: 3 };
+  if (kind === "qrCode") return { width: 50, depth: 50, height: 3 };
+  if (kind === "loft") return { width: 40, depth: 40, height: 30 };
+  if (kind === "vase") return { width: 40, depth: 40, height: 60 };
+  if (kind === "doubleCountersink") return { width: 6.6, depth: 6.6, height: 6 };
+  if (kind === "finishingWasher") return { width: 13.4, depth: 13.4, height: 3.95 };
+  if (kind === "flatSpring") return { width: 60, depth: 16, height: 3 };
+  if (kind === "ruler") return { width: 50, depth: 16, height: 2 };
+  if (kind === "gridfinity") return { width: 83.5, depth: 41.5, height: 25.4 };
+  if (kind === "hinge") return { width: 40, depth: 40, height: 8 };
+  if (kind === "curvedCone") return { width: 30, depth: 30, height: 30 };
+  if (kind === "paraboloid") return { width: 22, depth: 22, height: 20 };
+  if (kind === "pulley") return pulleyFootprint({});
+  if (kind === "hirth") return { width: 40, depth: 40, height: 10 };
+  if (kind === "knurl") return { width: 20, depth: 20, height: 15 };
+  if (kind === "screwBoss") return { width: 8, depth: 8, height: 10 };
+  if (kind === "snapFit") return { width: 8, depth: 9, height: 16 };
+  if (kind === "rib") return { width: 40, depth: 1.6, height: 8 };
+  if (kind === "port") return { width: 9.4, depth: 10, height: 3.7 };
   const m6 = METRIC_THREAD_PRESETS.find((preset) => preset.id === "m6")!;
   if (kind === "screw") return { width: m6.headAcrossFlats * 2 / Math.sqrt(3), depth: m6.headAcrossFlats, height: 24 };
   if (kind === "nut") return { width: m6.nutAcrossFlats * 2 / Math.sqrt(3), depth: m6.nutAcrossFlats, height: m6.nutHeight };
@@ -92,6 +135,24 @@ export function shapeAssetDefaultDimensions(kind: ShapeKind) {
 }
 
 export function shapeAssetSpecialDefaults(kind: ShapeKind, dimensions = shapeAssetDefaultDimensions(kind)): ShapeCustomization {
+  if (kind === "tag") return { text: "NAME", tagIcon: "none" };
+  if (kind === "qrCode") return { text: "https://example.com" };
+  if (kind === "loft") return { loftBottom: "rectangle", loftTop: "round", loftTopWidth: 30, loftTopDepth: 30 };
+  if (kind === "vase") return { vaseNeckRatio: 0.45, vaseWall: 1.2, vaseBase: 1.2 };
+  if (kind === "doubleCountersink") return { sides: 96, screwHoleShaft: 3.4, screwHoleAngle: 90 };
+  if (kind === "finishingWasher") return { screwHoleShaft: 4.5, screwHoleHeadDepth: 2.45, screwHoleAngle: 90 };
+  if (kind === "flatSpring") return { springTurns: 4, springWire: 1.2 };
+  if (kind === "gridfinity") return { gridfinityType: "bin", gridfinityLip: true, gridfinityMagnets: false, gridfinityWallThickness: 0.95 };
+  if (kind === "hinge") return { hingeKnuckles: 5, hingePinDiameter: 3, hingeLeafThickness: 2, hingeClearance: 0.4 };
+  if (kind === "curvedCone") return { curvedConeTop: 0.25, curvedConeBend: -0.8 };
+  if (kind === "paraboloid") return { steps: 32 };
+  if (kind === "pulley") return { teeth: 20, centerHoleSize: 5, pulleyBeltWidth: 7, pulleyFlange: 1, pulleyFlangeRise: 1.5, pulleyHubHeight: 6, pulleyHubDiameter: 12 };
+  if (kind === "hirth") return { teeth: 24, toothSize: 2.6, centerHoleSize: 10 };
+  if (kind === "knurl") return { knurlPattern: "straight", knurlCount: 30, knurlDepth: 0.6, knurlAngle: 30, knurlChamfer: 0.5 };
+  if (kind === "screwBoss") return { screwBossFastener: "insert", screwBossSize: "M3" };
+  if (kind === "snapFit") return { snapFitPart: "both", snapFitThickness: 1.6, snapFitUndercut: 1, snapFitClearance: 0.2, snapFitLeadAngle: 30, snapFitRetainAngle: 90, snapFitFoot: 1.6 };
+  if (kind === "rib") return { ribStyle: "straight", ribTop: "flat" };
+  if (kind === "port") return { cornerFillet: portPresetSize("USB-C").cornerFillet, portProfile: "rounded", portClearance: 0 };
   if (kind === "cylinder") return { sides: 96 };
   if (kind === "sphere") return { steps: 24 };
   if (kind === "halfSphere") return { steps: 32 };
@@ -144,6 +205,9 @@ export function sceneShape(shape: Partial<WorkplaneShape> & Pick<WorkplaneShape,
   const depth = shape.depth ?? shape.size ?? 20;
   const height = shape.height ?? 20;
   return canonicalizeShape({
+    ...enclosureShapeFields(shape),
+    ...mechanicalShapeFields(shape),
+    ...practicalShapeFields(shape),
     id: shape.id ?? createLocalId("shape"),
     name: shape.name,
     kind: shape.kind,
@@ -244,7 +308,7 @@ export function makeShapeFromAsset(
   const depth = customization.depth ?? defaults.depth;
   const height = customization.height ?? defaults.height;
   const size = Math.max(width, depth);
-  const gearTeeth = asset.kind === "gear" ? normalizeGearTeeth(customization.teeth ?? DEFAULT_GEAR_TEETH) : undefined;
+  const gearTeeth = asset.kind === "gear" ? normalizeGearTeeth(customization.teeth ?? DEFAULT_GEAR_TEETH) : asset.kind === "pulley" ? normalizePulleyTeeth(customization.teeth) : asset.kind === "hirth" ? Math.round(Math.min(90, Math.max(6, customization.teeth ?? 24))) : undefined;
   const gearToothSize = asset.kind === "gear" ? normalizeGearToothSize(customization.toothSize ?? DEFAULT_GEAR_TOOTH_SIZE, width, depth) : undefined;
   const special = shapeAssetSpecialDefaults(asset.kind, { width, depth, height });
   const spring = asset.kind === "spring" ? springSettings({
@@ -253,8 +317,11 @@ export function makeShapeFromAsset(
     springQuality: customization.springQuality ?? special.springQuality,
   }, Math.max(width, depth), height) : undefined;
 
-  return {
+  const created: WorkplaneShape = {
     id: createLocalId(asset.id),
+    ...enclosureShapeFields({ ...special, ...customization }),
+    ...mechanicalShapeFields({ ...special, ...customization }),
+    ...practicalShapeFields({ ...special, ...customization }),
     name: asset.name,
     kind: asset.kind,
     color: asset.color,
@@ -270,20 +337,20 @@ export function makeShapeFromAsset(
     rotationX: 0,
     rotationZ: 0,
     radius: asset.kind === "box" ? 0 : undefined,
-    text: asset.kind === "text" ? customization.text ?? "TEXT" : undefined,
+    text: ["text", "tag", "qrCode"].includes(asset.kind) ? customization.text ?? special.text ?? "TEXT" : undefined,
     font: asset.kind === "text" ? customization.font ?? "Multilanguage" : undefined,
-    steps: asset.kind === "box" ? 10 : asset.kind === "sphere" ? customization.steps ?? 24 : asset.kind === "halfSphere" ? customization.steps ?? 32 : undefined,
-    sides: ["cylinder", "cone", "ellipse", "slot", "teardrop", "counterbore", "countersink"].includes(asset.kind) ? customization.sides ?? special.sides ?? 96 : asset.kind === "roundRoof" ? customization.sides ?? 64 : asset.kind === "pyramid" ? customization.sides ?? 4 : undefined,
+    steps: asset.kind === "box" ? 10 : asset.kind === "sphere" ? customization.steps ?? 24 : asset.kind === "halfSphere" || asset.kind === "paraboloid" ? customization.steps ?? 32 : undefined,
+    sides: ["cylinder", "cone", "curvedCone", "ellipse", "slot", "teardrop", "counterbore", "countersink", "doubleCountersink"].includes(asset.kind) ? customization.sides ?? special.sides ?? 96 : asset.kind === "roundRoof" ? customization.sides ?? 64 : asset.kind === "pyramid" ? customization.sides ?? 4 : undefined,
     bevel: asset.kind === "cylinder" ? 0 : asset.kind === "tube" || asset.kind === "ring" ? customization.bevel ?? 4 : asset.kind === "text" ? customization.bevel : undefined,
     segments: asset.kind === "cylinder" ? 1 : asset.kind === "text" ? customization.segments : undefined,
     topRadius: asset.kind === "cone" ? customization.topRadius ?? 0 : undefined,
     baseRadius: asset.kind === "cone" ? customization.baseRadius ?? width / 2 : undefined,
     teeth: gearTeeth,
-    toothSize: gearToothSize,
+    toothSize: asset.kind === "hirth" ? customization.toothSize ?? special.toothSize : gearToothSize,
     toothWidth: asset.kind === "gear" && customization.toothWidth !== undefined
       ? normalizeGearToothWidth(customization.toothWidth, width, depth, gearTeeth)
       : undefined,
-    centerHoleSize: asset.kind === "gear" ? normalizeGearCenterHoleSize(customization.centerHoleSize ?? DEFAULT_GEAR_CENTER_HOLE_SIZE, width, depth, gearToothSize) : undefined,
+    centerHoleSize: asset.kind === "gear" ? normalizeGearCenterHoleSize(customization.centerHoleSize ?? DEFAULT_GEAR_CENTER_HOLE_SIZE, width, depth, gearToothSize) : ["pulley", "hirth"].includes(asset.kind) ? customization.centerHoleSize ?? special.centerHoleSize : undefined,
     gearType: asset.kind === "gear" ? normalizeGearType(customization.gearType ?? DEFAULT_GEAR_TYPE) : undefined,
     helixAngle: asset.kind === "gear" ? normalizeGearHelixAngle(customization.helixAngle ?? DEFAULT_GEAR_HELIX_ANGLE) : undefined,
     helixQuality: asset.kind === "gear" ? normalizeGearHelixQuality(customization.helixQuality ?? DEFAULT_GEAR_HELIX_QUALITY) : undefined,
@@ -315,8 +382,8 @@ export function makeShapeFromAsset(
     screwHoleAngle: customization.screwHoleAngle ?? special.screwHoleAngle,
     dovetailNeckWidth: customization.dovetailNeckWidth ?? special.dovetailNeckWidth,
     dovetailClearance: customization.dovetailClearance ?? special.dovetailClearance,
-    springTurns: spring?.turns,
-    springWire: spring?.wire,
+    springTurns: asset.kind === "flatSpring" ? customization.springTurns ?? special.springTurns : spring?.turns,
+    springWire: asset.kind === "flatSpring" ? customization.springWire ?? special.springWire : spring?.wire,
     springQuality: spring?.quality,
     honeycombCellSize: asset.kind === "honeycomb" ? normalizeHoneycombCellSize(customization.honeycombCellSize ?? special.honeycombCellSize) : undefined,
     honeycombWallThickness: asset.kind === "honeycomb" ? normalizeHoneycombWallThickness(customization.honeycombWallThickness ?? special.honeycombWallThickness) : undefined,
@@ -328,4 +395,9 @@ export function makeShapeFromAsset(
     locked: false,
     hidden: false,
   };
+  if (asset.kind === "pulley") Object.assign(created, pulleySizedPatch({ ...created, ...pulleyFootprint(created) }, {
+    width: customization.teeth === undefined ? customization.width ?? customization.depth : undefined,
+    height: customization.pulleyBeltWidth === undefined ? customization.height : undefined,
+  }));
+  return canonicalizeShape(created);
 }

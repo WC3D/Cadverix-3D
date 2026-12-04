@@ -5,6 +5,10 @@
 .modeling-tools input:not([type=checkbox]),.modeling-tools select { width:100%; background:var(--tile); color:var(--foreground); border:1px solid var(--border); padding:6px; border-radius:4px; }
 .modeling-tools button { margin:3px; padding:7px; border:1px solid var(--border); background:var(--tile); color:var(--foreground); border-radius:4px; }
 .modeling-tools p { font-size:12px; margin:6px 0; }
+.clearance-panel ul { padding-left:18px; font-size:12px; }
+.clearance-panel li { margin-block:8px; overflow-wrap:anywhere; }
+.clearance-panel button:disabled { opacity:.5; cursor:default; }
+.clearance-panel :focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
 .modeling-tool-picker { display:grid; gap:6px; margin-top:10px; }
 .modeling-tool-picker button { text-align:left; }
 .solid-modifier-panel header,.solid-modifier-panel footer { position:sticky; z-index:1; background:var(--panel); padding-block:4px; }

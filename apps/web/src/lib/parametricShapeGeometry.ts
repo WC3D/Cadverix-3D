@@ -1,8 +1,15 @@
 import type { WorkplaneShape } from "@/types/sketchforge";
+import { enclosureShapeFields } from "@/lib/enclosureShapeFields";
+import { mechanicalShapeFields } from "@/lib/mechanicalShapeFields";
+import { practicalShapeFields } from "@/lib/practicalShapeSettings";
 
 /** Shape-specific inputs that must invalidate viewport geometry caches. */
 export function parametricShapeGeometryFields(shape: WorkplaneShape) {
   return {
+    ...enclosureShapeFields(shape),
+    ...mechanicalShapeFields(shape),
+    ...practicalShapeFields(shape),
+    bossPocket: shape.kind === "screwBoss" ? Boolean(shape.hole) : undefined,
     cornerFillet: shape.cornerFillet,
     topBottomFillet: shape.topBottomFillet,
     roundedBoxQuality: shape.roundedBoxQuality,

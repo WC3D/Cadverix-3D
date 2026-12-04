@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appendEditorHistorySnapshot, boundedEditorHistory, editorHistoryEntry, editorHistoryForExport, hydrateEditorHistoryState, immutableResourceFingerprint, projectShapesFingerprint } from "@/lib/editorHistory";
+import { appendEditorHistorySnapshot, boundedEditorHistory, boundedEditorHistoryState, editorHistoryEntry, editorHistoryForExport, hydrateEditorHistoryState, immutableResourceFingerprint, projectShapesFingerprint } from "@/lib/editorHistory";
 import type { WorkplaneShape } from "@/types/sketchforge";
 
 function box(overrides: Partial<WorkplaneShape> = {}): WorkplaneShape {
@@ -178,6 +178,32 @@ describe("editor history snapshots", () => {
     expect(branch.changed).toBe(true);
     expect(branch.entries).toHaveLength(3);
     expect(branch.entries.at(-1)?.shapes[0].x).toBe(5);
+  });
+
+  it("retains more than 64 MB through edits, reopening, undo/redo, and export", () => {
+    const notes = Array.from({ length: 200 }, (_, index) => ({
+      id: `note-${index}`, text: "x".repeat(2000), x: 0, y: 0, z: 0,
+    }));
+    const entries = Array.from({ length: 90 }, (_, x) => editorHistoryEntry([box({ x })], [], notes));
+    expect(entries.reduce((bytes, entry) => bytes + entry.estimatedBytes, 0)).toBeGreaterThan(64 * 1024 * 1024);
+
+    const appended = appendEditorHistorySnapshot(entries, 89, editorHistoryEntry([box({ x: 90 })], [], notes));
+    expect(appended.changed).toBe(true);
+    expect(appended.entries).toHaveLength(91);
+    expect(appended.index).toBe(90);
+
+    const restored = hydrateEditorHistoryState([box({ x: 60 })], appended.entries, 60, "unlimited", notes);
+    expect(restored.entries).toHaveLength(91);
+    expect(restored.entries.reduce((bytes, entry) => bytes + entry.estimatedBytes, 0)).toBeGreaterThan(64 * 1024 * 1024);
+    expect(restored.index).toBe(60);
+    expect(restored.entries[restored.index - 1].shapes[0].x).toBe(59);
+    expect(restored.entries[restored.index + 1].shapes[0].x).toBe(61);
+    expect(boundedEditorHistoryState(restored.entries, restored.index)).toEqual(restored);
+    expect(editorHistoryForExport(restored.entries, restored.index, "unlimited")).toEqual(restored);
+
+    const limited = boundedEditorHistoryState(restored.entries, restored.index, 30);
+    expect(limited.entries).toHaveLength(31);
+    expect(limited.entries[limited.index].shapes[0].x).toBe(60);
   });
 
   it("restores a persisted undo and redo stack at its saved index", () => {

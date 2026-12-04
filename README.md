@@ -43,17 +43,21 @@ No login. Private projects autosave locally in your browser, with optional share
 - **Workplane notes** - place editable notes freely on the workplane or pin them to bodies so they follow model transforms; notes participate in undo/redo and SKF/LYL project saves.
 - **Associative construction planes** - create offset, angled, flipped, face-attached, and midplanes for sketches away from the base workplane.
 - **Primitive shape library** - boxes, cylinders, spheres, cones, pyramids, wedges, text, roofs, half spheres, torus shapes, tubes, and more.
+- **Enclosure generators** - screw bosses, snap-fit hooks/catches, ribs/gussets, and ten connector-opening presets under **Generators**, with editable properties and SKF saves. See [controls and limits](docs/LAYERLING_INTEGRATION.md#enclosure-generators).
+- **Mechanical generators** - GT2 pulleys with fixed 2 mm tooth pitch, symmetric Hirth joints, and straight/crossed knurled grips. See [controls and limits](docs/LAYERLING_INTEGRATION.md#mechanical-generators).
+- **Curved primitives and interchange** - editable curved cones and paraboloids, plus native STEP and editable LYL support for selected generators. See [format support and limitations](docs/LAYERLING_INTEGRATION.md#curved-primitives-and-native-interchange).
 - **Solid and hole workflow** - turn shapes into cutters and group them into final geometry.
 - **Boolean Intersection** - keep only the geometry where selected solid and hole shapes overlap.
 - **Reversible edge tools** - chamfer and fillet selected CAD edges, with history controls for removing applied edge features.
 - **Previewable modifiers** - flexi joints, cookie cutters, fitted lids, exact body offsets, healed face deletion, face extrusion/pockets, mesh simplification, and surface relief. See [modifier coverage and limits](docs/LAYERLING_MODIFIERS.md) for differences from Layerling.
+- **Clearance inspection** - check selected or visible solids, including separate print-in-place parts, for overlaps, touching surfaces, and insufficient gaps without modifying geometry. Open **Modify → Print → Check clearance**; see [coverage and limits](docs/LAYERLING_INTEGRATION.md#clearance-checker).
 - **Faceted mesh rim treatments** - dedicated chamfer and rounded Fillet paths for supported complete, convex, horizontal outer rims on imported meshes, with CAD validation and retained B-Rep geometry.
 - **Rotated solid edge treatment** - chamfer and fillet preserve analytic box topology after one-, two-, or three-axis rotations.
 - **Mesh sculpting** - Add, Subtract, and Smooth brushes with adjustable radius and strength, local remeshing, and undoable strokes processed in a background worker.
 - **2D CAD drawings** - a Drawing workspace with ISO A0–A4 and ANSI A–E sheets, movable orthographic/isometric model views, custom rotations and scales, dimensions, paper geometry, notes, SVG export, and Print/PDF.
 - **PCB and mechanical assemblies** - independent board designs, linked 3D references, per-board fabrication exports, shared project themes, and bounded interactive DC switch/LED tests.
 - **Scene overview** - search shapes and features, inspect groups, control visibility, locking, and hole state, and toggle or remove supported features.
-- **Placement and navigation tools** - align, mirror, center selections on the workplane, focus the camera on a selection, and move objects using the snap grid.
+- **Placement and navigation tools** - align, distribute with equal gaps, mirror, center selections on the workplane, focus the camera on a selection, and move objects using the snap grid.
 - **3MF, STL, STEP, and SVG import** - bring outside models and vector profiles into the same workspace as primitives.
 - **3MF, STL, OBJ, STEP, and SVG workflows** - export selected objects or the whole scene, including print-ready 3MF packages and exact STEP/B-Rep geometry where available.
 - **Mobile support (alpha)** - touch-first geometry, sketch, and sculpt controls with compact phone/tablet layouts and pen input support.
@@ -115,7 +119,7 @@ for controls, provenance, and limits.
 
 Toolbar groups use distinct colored outlines for Clipboard, History, Shapes, Generators, Visibility, Combine, Modify, Arrange, Manage, and Home. Labels and tooltips remain visible alongside the colors.
 
-The **Shapes** menu opens a wide, three-column catalog with larger icons and readable labels. Generator entries—Gear, Screw, Washer, Nut, Spring, Honeycomb, and Bent Tube—appear only in **Generators**, keeping the menus separate. On smaller screens each palette switches to two columns, or one on very narrow phones, and scrolls within the visible viewport with a sticky header and close button.
+The **Shapes** menu opens a wide, three-column catalog with larger icons and readable labels. Procedural parts—including the mechanical and enclosure generators, gears, fasteners, springs, honeycomb and bent tubes—appear only in **Generators**, keeping the menus separate. On smaller screens each palette switches to two columns, or one on very narrow phones, and scrolls within the visible viewport with a sticky header and close button.
 
 ![Cadverix 3D color-coded toolbar and wide Shapes palette](docs/media/cadverix-shapes-menu.png)
 

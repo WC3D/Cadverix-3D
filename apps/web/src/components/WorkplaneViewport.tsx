@@ -50,6 +50,14 @@ import { createSpringGeometry } from "@/lib/springGeometry";
 import { createHoneycombGeometry } from "@/lib/honeycombGeometry";
 import { createBentTubeGeometry } from "@/lib/bentTubeGeometry";
 import { parametricShapeGeometryFields } from "@/lib/parametricShapeGeometry";
+import { createEnclosureGeometry } from "@/lib/enclosureGeometry";
+import { createPulleyGeometry } from "@/lib/pulleyGeometry";
+import { createHirthGeometry, createKnurlGeometry } from "@/lib/mechanicalGeometry";
+import { createCurvedPrimitiveGeometry } from "@/lib/curvedPrimitives";
+import { createFinishingWasherGeometry } from "@/lib/finishingWasherGeometry";
+import { createFlatSpringGeometry } from "@/lib/flatSpringGeometry";
+import { createProfileGeneratorGeometry } from "@/lib/profileGeneratorGeometry";
+import { createPracticalShapeGeometry, practicalGeometryReady } from "@/lib/practicalShapeGeometry";
 import { parseMeasurementInput, formatLengthForWorkspace, displayToMillimeters } from "@/lib/measurementUnits";
 import type { ModelSplitPlane } from "@/lib/modelSplit";
 import type { SculptBrushSettings, SculptPoint } from "@/lib/sculptBrush";
@@ -174,6 +182,13 @@ const SHAPE_KINDS = new Set<ShapeAsset["kind"]>([
   "spring",
   "honeycomb",
   "bentTube",
+  "screwBoss",
+  "snapFit",
+  "rib",
+  "port",
+  "pulley", "hirth", "knurl",
+  "curvedCone", "paraboloid",
+  "gridfinity", "hinge", "doubleCountersink", "finishingWasher", "flatSpring", "ruler", "loft", "vase", "tag", "qrCode",
   "mesh",
 ]);
 const fontLoader = new FontLoader();
@@ -235,6 +250,7 @@ function parseDroppedShapeAsset(raw: string): ShapeAsset | null {
 }
 
 type WorkplaneViewportProps = {
+  practicalRuntimeReady?: boolean;
   section?: SectionSettings;
   overhangAngle?: number | null;
   shapes: WorkplaneShape[];
@@ -1218,6 +1234,7 @@ function shapeGeometrySignature(shape: WorkplaneShape): string {
   return JSON.stringify({
     kind: shape.kind,
     geometryRevision: shape.kind === "pyramid" ? 2 : undefined,
+    practicalRuntimeReady: ["gridfinity", "hinge", "ruler", "tag", "qrCode"].includes(shape.kind) ? practicalGeometryReady() : undefined,
     // Shape-specific edits must rebuild the rendered mesh as well as update
     // ruler topology; otherwise the shared geometry cache returns stale data.
     parametric: parametricShapeGeometryFields(shape),
@@ -2743,6 +2760,7 @@ function resizeSelectionFromHandle(
 export type ViewportCameraMemory = { position: [number, number, number]; target: [number, number, number]; up: [number, number, number]; zoom: number; orthographicHalfHeight?: number };
 
 export function WorkplaneViewport({
+  practicalRuntimeReady = false,
   shapes,
   selectedIds,
   alignMode,
@@ -3182,7 +3200,7 @@ export function WorkplaneViewport({
       syncMirrorOverlay(threeRef.current, mirrorReferenceShapesRef.current, selectedIdsRef.current, mirrorModeRef.current, mirrorOverlayRef, setMirrorOverlay);
       threeRef.current.needsRender = true;
     }
-  }, [shapes]);
+  }, [shapes, practicalRuntimeReady]);
 
   useEffect(() => {
     alignReferenceShapesRef.current = alignReferenceShapes;
@@ -8182,11 +8200,14 @@ function syncAlignOverlay(
     makeHandle("x", "min", new THREE.Vector3(worldMinX, worldMinY, worldMaxZ + offset)),
     makeHandle("x", "center", new THREE.Vector3(worldCenterX, worldMinY, worldMaxZ + offset)),
     makeHandle("x", "max", new THREE.Vector3(worldMaxX, worldMinY, worldMaxZ + offset)),
+    makeHandle("x", "distribute", new THREE.Vector3(worldMaxX + offset, worldMinY, worldMaxZ + offset)),
     makeHandle("z", "min", new THREE.Vector3(worldMaxX + offset, worldMinY, worldMinZ)),
     makeHandle("z", "center", new THREE.Vector3(worldMaxX + offset, worldMinY, worldCenterZ)),
     makeHandle("z", "max", new THREE.Vector3(worldMaxX + offset, worldMinY, worldMaxZ)),
+    makeHandle("z", "distribute", new THREE.Vector3(worldMaxX + offset, worldMinY, worldMinZ - offset)),
     makeHandle("y", "min", new THREE.Vector3(worldMinX - offset, worldMinY, worldMaxZ + offset)),
     makeHandle("y", "center", new THREE.Vector3(worldMinX - offset, worldCenterY, worldMaxZ + offset)),
+    makeHandle("y", "distribute", new THREE.Vector3(worldMinX - offset, worldMaxY + offset, worldMaxZ + offset)),
     makeHandle("y", "max", new THREE.Vector3(worldMinX - offset, worldMaxY, worldMaxZ + offset)),
   ].filter((handle): handle is AlignOverlayState["handles"][number] => Boolean(handle));
 
@@ -8869,7 +8890,8 @@ function createShapeObject(
       break;
     case "counterbore":
     case "countersink":
-      addMesh(group, sharedShapeGeometry(geometryCacheKey, () => createScrewHoleGeometry({ ...shape, kind: shape.kind === "counterbore" ? "counterbore" : "countersink", width, depth, height })), material, shape);
+    case "doubleCountersink":
+      addMesh(group, sharedShapeGeometry(geometryCacheKey, () => createScrewHoleGeometry({ ...shape, kind: shape.kind as "counterbore" | "countersink" | "doubleCountersink", width, depth, height })), material, shape);
       break;
     case "dovetail":
       addMesh(group, sharedShapeGeometry(geometryCacheKey, () => createDovetailGeometry({ ...shape, width, depth, height })), material, shape);
@@ -8883,6 +8905,28 @@ function createShapeObject(
     case "bentTube":
       addMesh(group, sharedShapeGeometry(geometryCacheKey, () => createBentTubeGeometry({ ...shape, width, depth, height })), material, shape);
       break;
+    case "screwBoss":
+    case "snapFit":
+    case "rib":
+    case "port":
+      addMesh(group, sharedShapeGeometry(geometryCacheKey, () => createEnclosureGeometry({ ...shape, width, depth, height })), material, shape);
+      break;
+    case "pulley": addMesh(group, sharedShapeGeometry(geometryCacheKey, () => createPulleyGeometry(shape)), material, shape); break;
+    case "hirth": addMesh(group, sharedShapeGeometry(geometryCacheKey, () => createHirthGeometry({ ...shape, width, depth, height })), material, shape); break;
+    case "knurl": addMesh(group, sharedShapeGeometry(geometryCacheKey, () => createKnurlGeometry({ ...shape, width, depth, height })), material, shape); break;
+    case "curvedCone":
+    case "paraboloid": addMesh(group, sharedShapeGeometry(geometryCacheKey, () => createCurvedPrimitiveGeometry({ ...shape, width, depth, height })), material, shape); break;
+    case "gridfinity":
+    case "tag":
+    case "qrCode":
+    case "ruler":
+    case "hinge":
+      if (practicalGeometryReady()) addMesh(group, sharedShapeGeometry(geometryCacheKey, () => createPracticalShapeGeometry({ ...shape, width, depth, height })), material, shape);
+      break;
+    case "finishingWasher": addMesh(group, sharedShapeGeometry(geometryCacheKey, () => createFinishingWasherGeometry({ ...shape, width, depth, height })), material, shape); break;
+    case "flatSpring": addMesh(group, sharedShapeGeometry(geometryCacheKey, () => createFlatSpringGeometry({ ...shape, width, depth, height })), material, shape); break;
+    case "loft":
+    case "vase": addMesh(group, sharedShapeGeometry(geometryCacheKey, () => createProfileGeneratorGeometry({ ...shape, width, depth, height })), material, shape); break;
     case "sphere": {
       const { widthSegments, heightSegments } = sphereTessellation(shape.steps);
       addMesh(group, sharedShapeGeometry(geometryCacheKey, () => new THREE.SphereGeometry(1, widthSegments, heightSegments)), material, shape, undefined, undefined, new THREE.Vector3(width / 2, height / 2, depth / 2));
@@ -9282,7 +9326,7 @@ function putGeometryOnBase(geometry: THREE.BufferGeometry) {
   geometry.computeVertexNormals();
   geometry.computeBoundingBox();
   const minY = geometry.boundingBox?.min.y ?? 0;
-  geometry.translate(0, -minY, 0);
+  if (!geometry.userData.keepsItsHeight) geometry.translate(0, -minY, 0);
   return geometry;
 }
 

@@ -3,6 +3,10 @@ import { normalizeScaleForUnits } from "@/lib/measurementUnits";
 import { defaultThemes, type AppTheme } from "@/lib/themes";
 import { DEFAULT_WORKPLANE_GRID_COLOR } from "@/lib/workplaneGrid";
 import { normalizeDrawingSheet } from "@/lib/drawingSheet";
+import { ENCLOSURE_ENUM_VALUES, ENCLOSURE_NUMERIC_LIMITS } from "@/lib/enclosureShapeFields";
+import { MECHANICAL_NUMERIC_LIMITS } from "@/lib/mechanicalShapeFields";
+import { PRACTICAL_NUMERIC_LIMITS } from "@/lib/practicalShapeSettings";
+import { printedLabelTextError } from "@/lib/printedLabelPlans";
 
 export const DEFAULT_SNAP_GRID: GridSize = "1.0 mm";
 export const BRICK_SNAP_STEP = 8;
@@ -41,8 +45,8 @@ const snapGridOptions: GridSize[] = [...METRIC_SNAP_GRIDS, ...IMPERIAL_SNAP_GRID
 const customizableShapeKinds: ShapeKind[] = [
   "box", "cylinder", "sphere", "sketch", "scribble", "cone", "pyramid", "roof", "text", "roundRoof",
   "halfSphere", "torus", "tube", "gear", "screw", "washer", "nut", "ring", "wedge", "polygon", "icosahedron", "mesh",
-  "roundedBox", "ellipse", "slot", "star", "heart", "crescent", "teardrop", "counterbore", "countersink", "dovetail", "spring", "honeycomb",
-  "bentTube",
+  "roundedBox", "ellipse", "slot", "star", "heart", "crescent", "teardrop", "counterbore", "countersink", "dovetail", "spring", "honeycomb", "doubleCountersink", "finishingWasher", "flatSpring", "ruler",
+  "bentTube", "screwBoss", "snapFit", "rib", "port", "pulley", "hirth", "knurl", "curvedCone", "paraboloid", "gridfinity", "hinge", "loft", "vase", "tag", "qrCode",
 ];
 
 function numberOrDefault(value: unknown, fallback: number) {
@@ -103,10 +107,61 @@ export function normalizeShapeCustomizations(value: unknown, fallback: ShapeCust
       height: optionalShapeDimension(source.height, fallbackEntry?.height),
       maxDimension: optionalShapeDimension(source.maxDimension, fallbackEntry?.maxDimension),
     };
-    if (kind === "sphere" || kind === "halfSphere") {
+    if (kind === "tag" || kind === "qrCode") {
+      const text = source.text ?? fallbackEntry?.text;
+      if (typeof text === "string" && !printedLabelTextError(kind, text)) entry.text = text;
+      const icon = source.tagIcon ?? fallbackEntry?.tagIcon;
+      if (icon === "none" || icon === "star" || icon === "heart") entry.tagIcon = icon;
+    }
+    if (["gridfinity", "hinge", "loft", "vase"].includes(kind)) {
+      for (const [key, [min, max]] of Object.entries(PRACTICAL_NUMERIC_LIMITS)) {
+        const field = key as keyof typeof PRACTICAL_NUMERIC_LIMITS;
+        entry[field] = optionalShapeNumber(source[field], fallbackEntry?.[field], min, max, ["hingeKnuckles", "gridfinityCompartmentsX", "gridfinityCompartmentsZ", "hingeScrewHoles"].includes(field));
+      }
+      const type = source.gridfinityType ?? fallbackEntry?.gridfinityType;
+      if (type === "bin" || type === "baseplate") entry.gridfinityType = type;
+      for (const field of ["loftBottom", "loftTop"] as const) {
+        const value = source[field] ?? fallbackEntry?.[field];
+        if (value === "rectangle" || value === "round") entry[field] = value;
+      }
+      for (const field of ["gridfinityLip", "gridfinityMagnets"] as const) {
+        const value = source[field] ?? fallbackEntry?.[field];
+        if (typeof value === "boolean") entry[field] = value;
+      }
+    }
+    if (["pulley", "hirth", "knurl", "curvedCone", "paraboloid"].includes(kind)) {
+      for (const [key, [min, max]] of Object.entries(MECHANICAL_NUMERIC_LIMITS)) {
+        const field = key as keyof typeof MECHANICAL_NUMERIC_LIMITS;
+        entry[field] = optionalShapeNumber(source[field], fallbackEntry?.[field], min, max, field === "knurlCount");
+      }
+      if (source.knurlPattern === "straight" || source.knurlPattern === "diamond") entry.knurlPattern = source.knurlPattern;
+      else if (source.knurlPattern === undefined) entry.knurlPattern = fallbackEntry?.knurlPattern;
+      if (typeof source.hirthReverse === "boolean") entry.hirthReverse = source.hirthReverse;
+      else entry.hirthReverse = fallbackEntry?.hirthReverse;
+      if (kind === "pulley" || kind === "hirth") {
+        entry.teeth = optionalShapeNumber(source.teeth, fallbackEntry?.teeth, kind === "pulley" ? 10 : 6, kind === "pulley" ? 200 : 90, true);
+        entry.centerHoleSize = optionalShapeNumber(source.centerHoleSize, fallbackEntry?.centerHoleSize, 0, MAX_CUSTOM_SHAPE_DIMENSION);
+        if (kind === "hirth") entry.toothSize = optionalShapeNumber(source.toothSize, fallbackEntry?.toothSize, 0, MAX_CUSTOM_SHAPE_DIMENSION);
+      }
+    }
+    if (["screwBoss", "snapFit", "rib", "port"].includes(kind)) {
+      if (typeof source.ribFoot === "boolean") entry.ribFoot = source.ribFoot;
+      else entry.ribFoot = fallbackEntry?.ribFoot;
+      for (const [key, [min, max]] of Object.entries(ENCLOSURE_NUMERIC_LIMITS)) {
+        const field = key as keyof typeof ENCLOSURE_NUMERIC_LIMITS;
+        entry[field] = optionalShapeNumber(source[field], fallbackEntry?.[field], min, max);
+      }
+      for (const [key, choices] of Object.entries(ENCLOSURE_ENUM_VALUES)) {
+        const field = key as keyof typeof ENCLOSURE_ENUM_VALUES;
+        const value = source[field] ?? fallbackEntry?.[field];
+        if (typeof value === "string" && (choices as readonly string[]).includes(value)) Object.assign(entry, { [key]: value });
+      }
+      if (kind === "port") entry.cornerFillet = optionalShapeNumber(source.cornerFillet, fallbackEntry?.cornerFillet, 0, MAX_CUSTOM_SHAPE_DIMENSION / 2);
+    }
+    if (kind === "sphere" || kind === "halfSphere" || kind === "paraboloid") {
       entry.steps = optionalShapeNumber(source.steps, fallbackEntry?.steps, 6, 64, true);
     }
-    if (["cylinder", "cone", "ellipse", "slot", "teardrop", "counterbore", "countersink"].includes(kind)) {
+    if (["cylinder", "cone", "curvedCone", "ellipse", "slot", "teardrop", "counterbore", "countersink", "doubleCountersink"].includes(kind)) {
       entry.sides = optionalShapeNumber(source.sides, fallbackEntry?.sides, 3, MAX_HIGH_RESOLUTION_SIDES, true);
     } else if (kind === "pyramid") {
       entry.sides = optionalShapeNumber(source.sides, fallbackEntry?.sides, 3, 24, true);
@@ -164,7 +219,7 @@ export function normalizeShapeCustomizations(value: unknown, fallback: ShapeCust
       entry.crescentTipFillet = optionalShapeNumber(source.crescentTipFillet, fallbackEntry?.crescentTipFillet, 0, 80);
       entry.crescentQuality = optionalShapeNumber(source.crescentQuality, fallbackEntry?.crescentQuality, 8, 96, true);
     }
-    if (kind === "counterbore" || kind === "countersink") {
+    if (["counterbore", "countersink", "doubleCountersink", "finishingWasher"].includes(kind)) {
       entry.screwHoleShaft = optionalShapeNumber(source.screwHoleShaft, fallbackEntry?.screwHoleShaft, 0.01, MAX_CUSTOM_SHAPE_DIMENSION);
       entry.screwHoleHeadDepth = optionalShapeNumber(source.screwHoleHeadDepth, fallbackEntry?.screwHoleHeadDepth, 0.01, MAX_CUSTOM_SHAPE_DIMENSION);
       entry.screwHoleAngle = optionalShapeNumber(source.screwHoleAngle, fallbackEntry?.screwHoleAngle, 30, 150);
@@ -173,7 +228,7 @@ export function normalizeShapeCustomizations(value: unknown, fallback: ShapeCust
       entry.dovetailNeckWidth = optionalShapeNumber(source.dovetailNeckWidth, fallbackEntry?.dovetailNeckWidth, 0.01, MAX_CUSTOM_SHAPE_DIMENSION);
       entry.dovetailClearance = optionalShapeNumber(source.dovetailClearance, fallbackEntry?.dovetailClearance, 0, 5);
     }
-    if (kind === "spring") {
+    if (kind === "spring" || kind === "flatSpring") {
       entry.springTurns = optionalShapeNumber(source.springTurns, fallbackEntry?.springTurns, 1, 60, true);
       entry.springWire = optionalShapeNumber(source.springWire, fallbackEntry?.springWire, 0.3, MAX_CUSTOM_SHAPE_DIMENSION);
       entry.springQuality = optionalShapeNumber(source.springQuality, fallbackEntry?.springQuality, 12, 96, true);

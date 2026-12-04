@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
-export type ScrewHoleKind = "counterbore" | "countersink";
+export type ScrewHoleKind = "counterbore" | "countersink" | "doubleCountersink";
 
 export const DEFAULT_COUNTERBORE_WIDTH = 6.4;
 export const DEFAULT_COUNTERBORE_HEIGHT = 12;
@@ -71,6 +71,15 @@ export function screwHoleProfile({
       { r: headRadius, y: stepY },
       { r: headRadius, y: safeHeight },
     ];
+  }
+  // Layerling #392 (AGPL-3.0, 17ccd2a1): short double sinks meet at the set angle.
+  if (kind === "doubleCountersink") {
+    const cone = countersinkDepth(width, shaftRadius * 2, screwHoleAngle ?? DEFAULT_SCREW_HOLE_ANGLE);
+    if (2 * cone > safeHeight - MIN_SHAFT_LENGTH) {
+      const middle = Math.max(shaftRadius, headRadius - safeHeight / 2 * Math.tan(normalizeScrewHoleAngle(screwHoleAngle) * Math.PI / 360));
+      return [{ r: headRadius, y: 0 }, { r: middle, y: safeHeight / 2 }, { r: headRadius, y: safeHeight }];
+    }
+    return [{ r: headRadius, y: 0 }, { r: shaftRadius, y: cone }, { r: shaftRadius, y: safeHeight - cone }, { r: headRadius, y: safeHeight }];
   }
   const coneDepth = Math.min(
     countersinkDepth(width, shaftRadius * 2, screwHoleAngle ?? DEFAULT_SCREW_HOLE_ANGLE),

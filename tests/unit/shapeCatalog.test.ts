@@ -12,7 +12,7 @@ describe("shape catalog", () => {
   });
 
   it("separates procedural generators from basic shapes", () => {
-    expect(toolbarGeneratorAssets.map((asset) => asset.kind)).toEqual(["gear", "screw", "washer", "nut", "spring", "honeycomb", "bentTube"]);
+    expect(toolbarGeneratorAssets.map((asset) => asset.kind)).toEqual(["tag", "qrCode", "loft", "vase", "doubleCountersink", "finishingWasher", "flatSpring", "ruler", "gridfinity", "hinge", "curvedCone", "paraboloid", "pulley", "hirth", "knurl", "screwBoss", "snapFit", "rib", "port", "gear", "screw", "washer", "nut", "spring", "honeycomb", "bentTube"]);
     expect(toolbarBasicShapeAssets.map((asset) => asset.kind)).not.toContain("gear");
     expect(toolbarBasicShapeAssets.map((asset) => asset.kind)).not.toContain("screw");
   });
@@ -21,6 +21,10 @@ describe("shape catalog", () => {
     const byKind = (kind: ShapeAsset["kind"]) => makeShapeFromAsset(toolbarShapeAssets.find((asset) => asset.kind === kind)!);
 
     expect(byKind("roundedBox")).toMatchObject({ width: 40, depth: 30, height: 20, cornerFillet: 5, topBottomFillet: 0, roundedBoxQuality: 8 });
+    expect(byKind("screwBoss")).toMatchObject({ width: 8, depth: 8, height: 10, screwBossFastener: "insert", screwBossSize: "M3" });
+    expect(byKind("snapFit")).toMatchObject({ snapFitPart: "both", snapFitClearance: 0.2 });
+    expect(byKind("rib")).toMatchObject({ ribStyle: "straight", ribTop: "flat", depth: 1.6 });
+    expect(byKind("port")).toMatchObject({ hole: true, width: 9.4, height: 3.7, cornerFillet: 1.85, portProfile: "rounded" });
     expect(byKind("star")).toMatchObject({ starPoints: 5, starInnerSize: 20, starQuality: 16 });
     expect(byKind("counterbore")).toMatchObject({ hole: true, screwHoleShaft: 3.4, screwHoleHeadDepth: 3.2 });
     expect(byKind("countersink")).toMatchObject({ hole: true, screwHoleShaft: 3.4, screwHoleAngle: 90 });

@@ -13,12 +13,14 @@ const props: ComponentProps<typeof ModelingTools> = {
   onSection: noop, overhangAngle: null, onOverhangAngle: noop, onSaveCustomShape: async () => new Uint8Array(),
   onInsertCustomShape: async () => {}, holeSettings: DEFAULT_HOLE_PATTERN, onHoleSettings: noop,
   holeCount: 0, holeBusy: false, onPickHoles: noop, onApplyHoles: noop, onClearHoles: noop,
+  clearance: { shapes: [], selectedIds: [], readMeshes: () => [], onLocate: noop },
 };
 
 describe("focused modeling panels", () => {
   it.each<[ModelingToolSection, string]>([
     ["shell", "Shell / hollow"], ["pattern", "3D pattern"], ["faces", "Face tools"],
     ["holes", "Face hole pattern"], ["inspect", "Inspect / print"], ["custom", "Reusable shapes"],
+    ["clearance", "Check clearance"],
   ])("renders only the %s tool's controls", (activeSection, legend) => {
     const html = renderToStaticMarkup(createElement(ModelingTools, { ...props, activeSection }));
     expect(html.match(/<fieldset/g)).toHaveLength(1);
@@ -28,7 +30,7 @@ describe("focused modeling panels", () => {
   it("defaults to a compact chooser rather than mounting every tool", () => {
     const html = renderToStaticMarkup(createElement(ModelingTools, props));
     expect(html).toContain('aria-label="Choose modeling tool"');
-    expect(html.match(/<button/g)).toHaveLength(7);
+    expect(html.match(/<button/g)).toHaveLength(8);
     expect(html).not.toContain("<fieldset");
     expect(html).not.toContain("<input");
   });

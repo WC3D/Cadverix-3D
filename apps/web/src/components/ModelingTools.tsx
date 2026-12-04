@@ -4,14 +4,16 @@ import type { PatternOptions } from "@/lib/modelingPatterns";
 import type { SectionSettings } from "@/lib/viewportInspection";
 import { CustomShapes } from "./CustomShapes";
 import type { HolePatternSettings } from "@/lib/holePattern";
+import { ClearancePanel, type ClearancePanelProps } from "./ClearancePanel";
 
 export const MODELING_TOOL_LABELS = {
   tools: "Modeling tools", pattern: "3D pattern", faces: "Face tools / rotation pivot",
-  shell: "Shell / hollow", holes: "Face hole pattern", inspect: "Inspect / print", custom: "Reusable shapes",
+  shell: "Shell / hollow", holes: "Face hole pattern", inspect: "Inspect / print", custom: "Reusable shapes", clearance: "Check clearance",
 } as const;
 export type ModelingToolSection = keyof typeof MODELING_TOOL_LABELS;
 
-export function ModelingTools({ activeSection = "tools", onSelectSection, onClose, onPattern, onFace, onRotate, onShell, hasPivot, onClearPivot, disabled, patternCenter, pickingCenter, onPickCenter, onClearCenter, onCancelCenter, section, onSection, overhangAngle, onOverhangAngle, onSaveCustomShape, onInsertCustomShape, holeSettings, onHoleSettings, holeCount, holeBusy, onPickHoles, onApplyHoles, onClearHoles }: {
+export function ModelingTools({ activeSection = "tools", onSelectSection, onClose, onPattern, onFace, onRotate, onShell, hasPivot, onClearPivot, disabled, patternCenter, pickingCenter, onPickCenter, onClearCenter, onCancelCenter, section, onSection, overhangAngle, onOverhangAngle, onSaveCustomShape, onInsertCustomShape, holeSettings, onHoleSettings, holeCount, holeBusy, onPickHoles, onApplyHoles, onClearHoles, clearance }: {
+  clearance: ClearancePanelProps;
   activeSection?: ModelingToolSection;
   onSelectSection: (section: ModelingToolSection) => void;
   holeSettings: HolePatternSettings; onHoleSettings: (value: HolePatternSettings) => void; holeCount: number; holeBusy: boolean;
@@ -34,8 +36,9 @@ export function ModelingTools({ activeSection = "tools", onSelectSection, onClos
   return <aside className="modeling-tools" aria-label={MODELING_TOOL_LABELS[activeSection]}>
     <header><strong>{MODELING_TOOL_LABELS[activeSection]}</strong><button type="button" onClick={onClose}>Close</button></header>
     {activeSection !== "tools" ? <button type="button" onClick={() => onSelectSection("tools")}>All modeling tools</button> : <nav className="modeling-tool-picker" aria-label="Choose modeling tool">
-      {(["pattern", "faces", "shell", "holes", "inspect", "custom"] as const).map((tool) => <button key={tool} type="button" onClick={() => onSelectSection(tool)}>{MODELING_TOOL_LABELS[tool]}</button>)}
+      {(["pattern", "faces", "shell", "holes", "inspect", "clearance", "custom"] as const).map((tool) => <button key={tool} type="button" onClick={() => onSelectSection(tool)}>{MODELING_TOOL_LABELS[tool]}</button>)}
     </nav>}
+    {activeSection === "clearance" ? <ClearancePanel {...clearance} /> : null}
     {activeSection === "inspect" ? <fieldset data-modeling-section="inspect"><legend>Inspect / print</legend>
       <label><input type="checkbox" checked={section.enabled} onChange={(event) => onSection({ ...section, enabled: event.target.checked })} />Section view</label>
       {section.enabled ? <>

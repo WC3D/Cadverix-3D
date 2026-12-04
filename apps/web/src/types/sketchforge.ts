@@ -30,10 +30,29 @@ export type ShapeKind =
   | "teardrop"
   | "counterbore"
   | "countersink"
+  | "doubleCountersink"
+  | "finishingWasher"
+  | "flatSpring"
+  | "ruler"
+  | "loft"
+  | "vase"
+  | "tag"
+  | "qrCode"
   | "dovetail"
   | "spring"
   | "honeycomb"
   | "bentTube"
+  | "screwBoss"
+  | "snapFit"
+  | "rib"
+  | "port"
+  | "pulley"
+  | "hirth"
+  | "knurl"
+  | "curvedCone"
+  | "paraboloid"
+  | "gridfinity"
+  | "hinge"
   | "ring"
   | "wedge"
   | "polygon"
@@ -73,7 +92,68 @@ export type ThreadMode = "none" | "external" | "internal";
 export type ThreadHandedness = "right" | "left";
 export type ThreadFamily = "metric" | "unc" | "unf" | "custom";
 
-export type ShapeCustomization = {
+export type EnclosureShapeFields = {
+  screwBossFastener?: "insert" | "selfTapping" | "custom";
+  screwBossSize?: "M2" | "M2.5" | "M3" | "M4" | "M5";
+  screwBossHole?: number;
+  screwBossHoleDepth?: number;
+  snapFitPart?: "both" | "hook" | "catch";
+  snapFitThickness?: number;
+  snapFitUndercut?: number;
+  snapFitClearance?: number;
+  snapFitLeadAngle?: number;
+  snapFitRetainAngle?: number;
+  snapFitFoot?: number;
+  ribStyle?: "straight" | "gusset";
+  ribTop?: "flat" | "round" | "chamfer";
+  ribFoot?: boolean;
+  ribThickness?: number;
+  ribFootThickness?: number;
+  portProfile?: "rounded" | "hdmi" | "miniHdmi" | "microHdmi" | "displayPort" | "miniDisplayPort";
+  portClearance?: number;
+};
+
+export type MechanicalShapeFields = {
+  hirthSteepFlank?: number;
+  hirthReverse?: boolean;
+  curvedConeTop?: number;
+  curvedConeBend?: number;
+  pulleyBeltWidth?: number;
+  pulleyFlange?: number;
+  pulleyFlangeRise?: number;
+  pulleyHubHeight?: number;
+  pulleyHubDiameter?: number;
+  knurlPattern?: "straight" | "diamond";
+  knurlCount?: number;
+  knurlDepth?: number;
+  knurlAngle?: number;
+  knurlChamfer?: number;
+};
+
+export type PracticalShapeFields = {
+  tagIcon?: "none" | "star" | "heart";
+  loftBottom?: "rectangle" | "round";
+  loftTop?: "rectangle" | "round";
+  loftTopWidth?: number;
+  loftTopDepth?: number;
+  vaseNeckRatio?: number;
+  vaseWall?: number;
+  vaseBase?: number;
+  gridfinityType?: "bin" | "baseplate";
+  gridfinityLip?: boolean;
+  gridfinityMagnets?: boolean;
+  gridfinityWallThickness?: number;
+  gridfinityCompartmentsX?: number;
+  gridfinityCompartmentsZ?: number;
+  hingeKnuckles?: number;
+  hingePinDiameter?: number;
+  hingeLeafThickness?: number;
+  hingeClearance?: number;
+  hingeScrewHoles?: number;
+  hingeScrewDiameter?: number;
+};
+
+export type ShapeCustomization = EnclosureShapeFields & MechanicalShapeFields & PracticalShapeFields & {
   width?: number;
   depth?: number;
   height?: number;
@@ -162,7 +242,7 @@ export type WorkplaneWorkspaceSettings = {
 };
 
 export type AlignAxis = "x" | "y" | "z";
-export type AlignTarget = "min" | "center" | "max";
+export type AlignTarget = "min" | "center" | "max" | "distribute";
 export type AlignHandleStatus = {
   axis: AlignAxis;
   target: AlignTarget;
@@ -323,7 +403,7 @@ export type CadPrimitiveFrame = {
   frame: CadBrepFrame;
 };
 
-export type WorkplaneShape = {
+export type WorkplaneShape = EnclosureShapeFields & MechanicalShapeFields & PracticalShapeFields & {
   /** Pivot in the body's normalized local frame; follows transforms and resizes. */
   rotationPivot?: [number, number, number];
   pcbInstance?: PcbInstanceLink;

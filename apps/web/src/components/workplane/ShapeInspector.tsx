@@ -40,6 +40,15 @@ import { MAX_HIGH_RESOLUTION_SIDES } from "@/lib/workplaneSettings";
 import { normalizeBentTubeSegments } from "@/lib/bentTubeGeometry";
 import { normalizeHoneycombCellSize, normalizeHoneycombFrameWidth, normalizeHoneycombWallThickness } from "@/lib/honeycombGeometry";
 import { normalizeSpringQuality, normalizeSpringTurns, normalizeSpringWire, springTurnLimits, springWireLimits } from "@/lib/springGeometry";
+import { SCREW_BOSS_SIZES, screwBossPlan, snapFitPlan } from "@/lib/enclosureGeometry";
+import { gridfinitySettings, hingeSettings } from "@/lib/practicalShapeSettings";
+import { flatSpringSettings } from "@/lib/flatSpringGeometry";
+import { finishingWasherMeasures } from "@/lib/finishingWasherGeometry";
+import { printedLabelTextError, qrMatrix } from "@/lib/printedLabelPlans";
+import { PORT_PRESETS, portPresetFor, portPresetSize } from "@/lib/portGeometry";
+import { ENCLOSURE_ENUM_VALUES } from "@/lib/enclosureShapeFields";
+import { pulleyMeasures } from "@/lib/pulleySettings";
+import { hirthSettings, knurlSettings } from "@/lib/mechanicalGeometry";
 import type { GearType, GridSize, MeasurementAccuracy, WorkplaneShape, WorkplaneWorkspaceSettings } from "@/types/sketchforge";
 
 const MIN_SHAPE_SIZE = 0.01;
@@ -95,6 +104,8 @@ type TextPropertyConfig = {
   label: string;
   value: string;
   onChange: (value: string) => void;
+  maxLength?: number;
+  validate?: (value: string) => string;
 };
 
 type SelectPropertyConfig = {
@@ -120,7 +131,7 @@ function formatPropertyNumber(value: number, accuracy: MeasurementAccuracy, step
 
 function propertyUsesLengthUnit(label: string) {
   if (label === "Extrusion distance") return true;
-  if (label === "Depth") return true;
+  if (["Depth", "Pocket Diameter", "Pocket Depth", "Arm Thickness", "Undercut", "Foot Thickness", "Corner Radius", "Extra Clearance", "Belt Width", "Flange Thickness", "Flange Rise", "Hub Height", "Hub Diameter", "Tooth Height", "Groove Depth", "End Chamfer"].includes(label)) return true;
   return ["Radius", "Length", "Width", "Height", "Bevel", "Top Radius", "Base Radius", "Thickness", "Tooth Size", "Tooth Width", "Center Hole", "Top Length", "Top Width", "Bottom Length", "Bottom Width", "Bore Diameter", "Shaft Diameter", "Head Height", "Head Across Flats", "Across Flats", "Thread Pitch", "Thread Depth", "Corner Fillet", "Top/Bottom Fillet", "Inner Size", "Outer Fillet", "Inner Fillet", "Tip Fillet", "Head Depth", "Neck Width", "Clearance", "Wire Diameter", "Cell Size", "Wall Thickness", "Frame Width", "Tube Diameter"].includes(label)
     || /^Segment \d+ (Length|Radius)$/.test(label);
 }
@@ -170,6 +181,179 @@ function getShapePropertiesWithAppLimits(shape: WorkplaneShape, onUpdate: ShapeI
     onUpdate({ baseRadius: value, width: diameter, size: resizedShapeSize(diameter, baseDepth) }, { resizeAxis: "width" });
   };
   const setHeight = (height: number) => onUpdate({ height }, { resizeAxis: "height" });
+  const enclosureDimensions: ShapePropertyConfig[] = [
+    { label: "Width", value: width, min: MIN_SHAPE_SIZE, max: 160, onChange: setWidth },
+    { label: "Length", value: depth, min: MIN_SHAPE_SIZE, max: 160, onChange: setDepth },
+    { label: "Height", value: shape.height, min: MIN_SHAPE_SIZE, max: 160, onChange: setHeight },
+  ];
+  if (shape.kind === "tag" || shape.kind === "qrCode") return [
+    { type: "text", label: shape.kind === "tag" ? "Tag Text" : "QR Text", value: shape.text ?? (shape.kind === "tag" ? "NAME" : "https://example.com"), maxLength: shape.kind === "tag" ? 48 : 120, validate: (value) => printedLabelTextError(shape.kind, value), onChange: (text) => onUpdate({ text }) },
+    ...(shape.kind === "tag" ? [{ type: "select" as const, label: "Tag Icon", value: shape.tagIcon ?? "none", options: ["none", "star", "heart"], onChange: (value: string) => onUpdate({ tagIcon: value as WorkplaneShape["tagIcon"] }) }] : []),
+    ...enclosureDimensions.filter((property) => shape.kind !== "qrCode" || property.label !== "Length").map((property) => ({ ...property, min: property.label === "Height" ? 1 : shape.kind === "qrCode" ? 10 : property.label === "Width" ? 25 : 12, max: property.label === "Height" ? 20 : 200 })),
+  ];
+  if (shape.kind === "loft") return [
+    { type: "select", label: "Bottom Outline", value: shape.loftBottom ?? "rectangle", options: ["rectangle", "round"], onChange: (value) => onUpdate({ loftBottom: value as WorkplaneShape["loftBottom"] }) },
+    { type: "select", label: "Top Outline", value: shape.loftTop ?? "round", options: ["rectangle", "round"], onChange: (value) => onUpdate({ loftTop: value as WorkplaneShape["loftTop"] }) },
+    { label: "Top Width", value: Math.min(width, shape.loftTopWidth ?? 30), min: 1, max: width, step: 0.1, onChange: (loftTopWidth) => onUpdate({ loftTopWidth }) },
+    { label: "Top Length", value: Math.min(depth, shape.loftTopDepth ?? 30), min: 1, max: depth, step: 0.1, onChange: (loftTopDepth) => onUpdate({ loftTopDepth }) },
+    ...enclosureDimensions.map((property) => ({ ...property, min: property.label === "Height" ? 1 : 4, max: 500 })),
+  ];
+  if (shape.kind === "vase") return [
+    { label: "Neck Diameter %", value: (shape.vaseNeckRatio ?? 0.45) * 100, min: 20, max: 100, step: 1, onChange: (value) => onUpdate({ vaseNeckRatio: value / 100 }) },
+    { label: "Vase Wall", value: Math.min(shape.vaseWall ?? 1.2, width / 2 * (shape.vaseNeckRatio ?? 0.45) * 0.45), min: 0.2, max: Math.min(20, width / 2 * (shape.vaseNeckRatio ?? 0.45) * 0.45), step: 0.1, onChange: (vaseWall) => onUpdate({ vaseWall }) },
+    { label: "Vase Floor", value: Math.min(shape.vaseBase ?? 1.2, shape.height / 4), min: 0.2, max: Math.min(20, shape.height / 4), step: 0.1, onChange: (vaseBase) => onUpdate({ vaseBase }) },
+    ...enclosureDimensions.map((property) => ({ ...property, min: property.label === "Height" ? 1 : 4, max: 500 })),
+  ];
+  if (shape.kind === "finishingWasher") {
+    const m = finishingWasherMeasures(shape);
+    return [
+      { label: "Bore Diameter", value: m.shaft * 2, min: 0.1, max: width - 0.4, step: 0.1, onChange: (screwHoleShaft) => onUpdate({ screwHoleShaft }) },
+      { label: "Seat Depth", value: m.seatDepth, min: 0, max: shape.height - 0.2, step: 0.05, onChange: (screwHoleHeadDepth) => onUpdate({ screwHoleHeadDepth }) },
+      { label: "Seat Angle", value: shape.screwHoleAngle ?? 90, min: 30, max: 150, step: 1, onChange: (screwHoleAngle) => onUpdate({ screwHoleAngle }) },
+      ...enclosureDimensions,
+    ];
+  }
+  if (shape.kind === "flatSpring") {
+    const m = flatSpringSettings(shape);
+    return [
+      { label: "Turns", value: m.turns, min: 1, max: m.maxTurns, step: 1, onChange: (springTurns) => onUpdate({ springTurns: Math.round(springTurns) }) },
+      { label: "Band Width", value: m.wire, min: 0.4, max: Math.min(m.spacing * 0.45, depth / 4), step: 0.1, onChange: (springWire) => onUpdate({ springWire }) },
+      ...enclosureDimensions.map((property) => ({ ...property, min: property.label === "Width" ? 4 : property.label === "Length" ? 2 : 0.2, max: property.label === "Width" ? 500 : property.label === "Length" ? 200 : 50 })),
+    ];
+  }
+  if (shape.kind === "ruler") return [
+    { label: "Scale Length", value: width, min: 10, max: 200, step: 1, onChange: setWidth },
+    { label: "Ruler Width", value: depth, min: 12, max: 50, step: 1, onChange: setDepth },
+    { label: "Thickness", value: shape.height, min: 1, max: 10, step: 0.1, onChange: setHeight },
+  ];
+  if (shape.kind === "gridfinity") {
+    const m = gridfinitySettings(shape), margin = m.plate ? 0 : 0.5;
+    return [
+      { type: "select", label: "Gridfinity Type", value: m.plate ? "baseplate" : "bin", options: ["bin", "baseplate"], onChange: (value) => onUpdate({ gridfinityType: value as "bin" | "baseplate", height: value === "baseplate" ? 5 : 25.4 }) },
+      { label: "Grid Columns", value: m.x, min: 1, max: 4, step: 1, onChange: (x) => onUpdate({ width: Math.round(x) * 42 - margin }) },
+      { label: "Grid Rows", value: m.z, min: 1, max: 4, step: 1, onChange: (z) => onUpdate({ depth: Math.round(z) * 42 - margin }) },
+      ...(m.plate ? [] : [
+        { label: "Height Units", value: m.y, min: 2, max: 20, step: 1, onChange: (y: number) => onUpdate({ height: Math.round(y) * 7 + (m.lip ? 4.4 : 0) }) },
+        { label: "Compartments Across", value: m.compartmentsX, min: 1, max: 4, step: 1, onChange: (gridfinityCompartmentsX: number) => onUpdate({ gridfinityCompartmentsX: Math.round(gridfinityCompartmentsX) }) },
+        { label: "Compartments Deep", value: m.compartmentsZ, min: 1, max: 4, step: 1, onChange: (gridfinityCompartmentsZ: number) => onUpdate({ gridfinityCompartmentsZ: Math.round(gridfinityCompartmentsZ) }) },
+        { label: "Wall Thickness", value: m.wall, min: 0.8, max: 1.75, step: 0.05, onChange: (gridfinityWallThickness: number) => onUpdate({ gridfinityWallThickness }) },
+        { type: "select" as const, label: "Stacking Lip", value: m.lip ? "On" : "Off", options: ["On", "Off"], onChange: (value: string) => onUpdate({ gridfinityLip: value === "On", height: m.y * 7 + (value === "On" ? 4.4 : 0) }) },
+        { type: "select" as const, label: "Magnet Pockets", value: m.magnets ? "On" : "Off", options: ["On", "Off"], onChange: (value: string) => onUpdate({ gridfinityMagnets: value === "On" }) },
+      ]),
+    ];
+  }
+  if (shape.kind === "hinge") {
+    const m = hingeSettings(shape);
+    return [
+      { label: "Knuckles", value: m.knuckles, min: 3, max: 15, step: 2, onChange: (hingeKnuckles) => onUpdate({ hingeKnuckles: Math.round(hingeKnuckles) }) },
+      { label: "Mounting Holes", value: m.holes, min: 0, max: 4, step: 1, onChange: (hingeScrewHoles) => onUpdate({ hingeScrewHoles: Math.round(hingeScrewHoles) }) },
+      ...(m.holes ? [{ label: "Mounting Diameter", value: m.screw, min: 0.8, max: Math.min(8, m.depth / 2 - m.reach - 1, m.width / (m.holes + 1) - 1), step: 0.1, onChange: (hingeScrewDiameter: number) => onUpdate({ hingeScrewDiameter }) }] : []),
+      { label: "Pin Diameter", value: m.pin, min: 0.4, max: 2 * (m.radius - m.clearance - 0.4), step: 0.1, onChange: (hingePinDiameter) => onUpdate({ hingePinDiameter }) },
+      { label: "Leaf Thickness", value: m.leaf, min: 0.1, max: m.radius - m.pin / 2 - m.clearance, step: 0.1, onChange: (hingeLeafThickness) => onUpdate({ hingeLeafThickness }) },
+      { label: "Hinge Clearance", value: m.clearance, min: 0.1, max: 1, step: 0.05, onChange: (hingeClearance) => onUpdate({ hingeClearance }) },
+      ...enclosureDimensions.map((property) => ({ ...property, min: property.label === "Height" ? 4 : property.label === "Width" ? 8 : 2 * (m.reach + 0.5), max: property.label === "Height" ? 30 : 200 })),
+    ];
+  }
+  if (shape.kind === "curvedCone") return [
+    { label: "Top Diameter %", value: (shape.curvedConeTop ?? 0.25) * 100, min: 0, max: 100, step: 1, onChange: (value) => onUpdate({ curvedConeTop: value / 100 }) },
+    { label: "Side Bend", value: (shape.curvedConeBend ?? -0.8) * 100, min: -100, max: 100, step: 1, onChange: (value) => onUpdate({ curvedConeBend: value / 100 }) },
+    { label: "Sides", value: shape.sides ?? 96, min: 8, max: MAX_HIGH_RESOLUTION_SIDES, step: 1, onChange: (sides) => onUpdate({ sides: Math.round(sides) }) }, ...enclosureDimensions,
+  ];
+  if (shape.kind === "pulley") {
+    const m = pulleyMeasures(shape);
+    return [
+      { label: "Teeth", value: m.teeth, min: 10, max: 200, step: 1, onChange: (teeth) => onUpdate({ teeth: Math.round(teeth) }) },
+      { label: "Belt Width", value: m.beltWidth, min: 1, max: 100, step: 0.1, onChange: (pulleyBeltWidth) => onUpdate({ pulleyBeltWidth }) },
+      { label: "Flange Thickness", value: m.flange, min: 0, max: 10, step: 0.1, onChange: (pulleyFlange) => onUpdate({ pulleyFlange }) },
+      ...(m.flange ? [{ label: "Flange Rise", value: shape.pulleyFlangeRise ?? 1.5, min: 0.5, max: 20, step: 0.1, onChange: (pulleyFlangeRise: number) => onUpdate({ pulleyFlangeRise }) }] : []),
+      { label: "Hub Height", value: m.hubHeight, min: 0, max: 100, step: 0.1, onChange: (pulleyHubHeight) => onUpdate({ pulleyHubHeight }) },
+      ...(m.hubHeight ? [{ label: "Hub Diameter", value: m.hubRadius * 2, min: 0.1, max: m.diameter, step: 0.1, onChange: (pulleyHubDiameter: number) => onUpdate({ pulleyHubDiameter }) }] : []),
+      { label: "Bore Diameter", value: m.boreRadius * 2, min: 0, max: m.rootRadius * 2 - 1.6, step: 0.1, onChange: (centerHoleSize) => onUpdate({ centerHoleSize }) },
+    ];
+  }
+  if (shape.kind === "hirth") {
+    const m = hirthSettings(shape);
+    return [
+      { label: "Teeth", value: m.teeth, min: 6, max: 90, step: 1, onChange: (teeth) => onUpdate({ teeth: Math.round(teeth) }) },
+      { type: "select", label: "Tooth Style", value: shape.hirthSteepFlank ? "Ratchet" : "Symmetric", options: ["Symmetric", "Ratchet"], onChange: (value) => onUpdate({ hirthSteepFlank: value === "Ratchet" ? 75 : 0 }) },
+      ...(shape.hirthSteepFlank ? [
+        { label: "Steep Flank", value: shape.hirthSteepFlank, min: 45, max: 89, step: 1, onChange: (hirthSteepFlank: number) => onUpdate({ hirthSteepFlank }) },
+        { type: "select" as const, label: "Ratchet Direction", value: shape.hirthReverse ? "Reverse" : "Forward", options: ["Forward", "Reverse"], onChange: (value: string) => onUpdate({ hirthReverse: value === "Reverse" }) },
+      ] : []),
+      { label: "Tooth Height", value: m.toothHeight, min: 0.01, max: Math.min(shape.height * 0.95, width / 2, depth / 2), step: 0.1, onChange: (toothSize) => onUpdate({ toothSize }) },
+      { label: "Bore Diameter", value: m.bore, min: 0, max: Math.max(0, Math.min(width, depth) - 2), step: 0.1, onChange: (centerHoleSize) => onUpdate({ centerHoleSize }) }, ...enclosureDimensions,
+    ];
+  }
+  if (shape.kind === "knurl") {
+    const m = knurlSettings(shape);
+    return [
+      { type: "select", label: "Knurl Pattern", value: shape.knurlPattern ?? "straight", options: ["straight", "diamond"], onChange: (value) => onUpdate({ knurlPattern: value as WorkplaneShape["knurlPattern"] }) },
+      { label: "Grooves", value: m.count, min: 6, max: 120, step: 1, onChange: (knurlCount) => onUpdate({ knurlCount: Math.round(knurlCount) }) },
+      { label: "Groove Depth", value: m.depth, min: 0.01, max: Math.min(100, width / 6), step: 0.1, onChange: (knurlDepth) => onUpdate({ knurlDepth }) },
+      ...(m.diamond ? [{ label: "Groove Angle", value: m.angle, min: 10, max: 60, step: 1, onChange: (knurlAngle: number) => onUpdate({ knurlAngle }) }] : []),
+      { label: "End Chamfer", value: m.chamfer, min: 0, max: Math.max(0, Math.min(width / 4, shape.height / 2 - 0.001)), step: 0.1, onChange: (knurlChamfer) => onUpdate({ knurlChamfer }) },
+      ...enclosureDimensions.map((property) => ({ ...property, min: property.label === "Height" ? 0.1 : 1, max: 500 })),
+    ];
+  }
+  if (shape.kind === "screwBoss") {
+    const plan = screwBossPlan(shape);
+    const fasteners = { "Heat-set insert": "insert", "Self-tapping screw": "selfTapping", Custom: "custom" } as const;
+    return [
+      { type: "select", label: "Fastener", value: Object.keys(fasteners).find((key) => fasteners[key as keyof typeof fasteners] === (shape.screwBossFastener ?? "insert"))!, options: Object.keys(fasteners), onChange: (value) => onUpdate({ screwBossFastener: fasteners[value as keyof typeof fasteners], screwBossHole: value === "Custom" ? plan.hole : undefined, screwBossHoleDepth: value === "Custom" ? plan.holeDepth : undefined }) },
+      { type: "select", label: "Boss Size", value: shape.screwBossSize ?? "M3", options: Object.keys(SCREW_BOSS_SIZES), onChange: (value) => {
+        const size = value as keyof typeof SCREW_BOSS_SIZES, diameter = SCREW_BOSS_SIZES[size].outer;
+        onUpdate({ screwBossSize: size, width: diameter, depth: diameter, size: diameter, height: Math.max(shape.height, SCREW_BOSS_SIZES[size].length + 2), screwBossHole: undefined, screwBossHoleDepth: undefined });
+      } },
+      { label: "Pocket Diameter", value: plan.hole, min: 0.01, max: Math.min(500, Math.min(width, depth) * 0.95), step: 0.1, onChange: (screwBossHole) => onUpdate({ screwBossHole }) },
+      { label: "Pocket Depth", value: plan.holeDepth, min: 0.01, max: Math.min(500, shape.height), step: 0.1, onChange: (screwBossHoleDepth) => onUpdate({ screwBossHoleDepth }) },
+      ...enclosureDimensions,
+    ];
+  }
+  if (shape.kind === "snapFit") {
+    const plan = snapFitPlan(shape);
+    const properties: ShapePropertyConfig[] = [
+      { type: "select", label: "Snap Part", value: shape.snapFitPart ?? "both", options: [...ENCLOSURE_ENUM_VALUES.snapFitPart], onChange: (value) => onUpdate({ snapFitPart: value as WorkplaneShape["snapFitPart"] }) },
+      { label: "Arm Thickness", value: plan.thickness, min: 0.01, max: Math.min(20, depth / 3), step: 0.1, onChange: (snapFitThickness) => onUpdate({ snapFitThickness }) },
+      { label: "Undercut", value: plan.undercut, min: 0.01, max: 10, step: 0.1, onChange: (snapFitUndercut) => onUpdate({ snapFitUndercut }) },
+      { label: "Clearance", value: plan.clearance, min: 0, max: 2, step: 0.05, onChange: (snapFitClearance) => onUpdate({ snapFitClearance }) },
+      { label: "Lead Angle", value: plan.lead, min: 10, max: 60, step: 1, onChange: (snapFitLeadAngle) => onUpdate({ snapFitLeadAngle }) },
+      { label: "Retaining Angle", value: plan.retain, min: 30, max: 90, step: 1, onChange: (snapFitRetainAngle) => onUpdate({ snapFitRetainAngle }) },
+      { label: "Foot Thickness", value: plan.foot, min: 0.01, max: Math.min(50, shape.height / 4), step: 0.1, onChange: (snapFitFoot) => onUpdate({ snapFitFoot }) },
+      ...enclosureDimensions,
+    ];
+    return properties.filter((property) => shape.snapFitPart === "catch"
+      ? ["Snap Part", "Retaining Angle", "Width", "Length", "Height"].includes(property.label)
+      : property.label !== "Clearance" || !shape.snapFitPart || shape.snapFitPart === "both");
+  }
+  if (shape.kind === "rib") return [
+    { type: "select", label: "Rib Style", value: shape.ribStyle ?? "straight", options: [...ENCLOSURE_ENUM_VALUES.ribStyle], onChange: (value) => onUpdate({ ribStyle: value as WorkplaneShape["ribStyle"], ...(value === "gusset" ? { ribFoot: false } : {}) }) },
+    ...(shape.ribStyle === "gusset" ? [] : [
+      { type: "select" as const, label: "Rib Foot", value: shape.ribFoot ? "On" : "Off", options: ["On", "Off"], onChange: (value: string) => onUpdate(value === "On" ? { ribFoot: true, ribThickness: depth, depth: depth * 3 } : { ribFoot: false, depth: shape.ribThickness ?? depth / 3 }) },
+      ...(shape.ribFoot ? [
+        { label: "Rib Thickness", value: shape.ribThickness ?? depth / 3, min: 0.2, max: Math.max(0.2, depth - 0.8), step: 0.1, onChange: (ribThickness: number) => onUpdate({ ribThickness }) },
+        { label: "Foot Thickness", value: shape.ribFootThickness ?? 0.8, min: 0.2, max: Math.min(50, shape.height / 2), step: 0.1, onChange: (ribFootThickness: number) => onUpdate({ ribFootThickness }) },
+      ] : []),
+    ]),
+    ...(shape.ribStyle === "gusset" ? [] : [{ type: "select" as const, label: "Rib Top", value: shape.ribTop ?? "flat", options: [...ENCLOSURE_ENUM_VALUES.ribTop], onChange: (value: string) => onUpdate({ ribTop: value as WorkplaneShape["ribTop"] }) }]),
+    ...enclosureDimensions,
+  ];
+  if (shape.kind === "port") {
+    const preset = portPresetFor(shape);
+    return [
+      { type: "select", label: "Connector", value: preset ?? "Custom", options: [...(preset ? [] : ["Custom"]), ...Object.keys(PORT_PRESETS)], onChange: (value) => {
+        if (value === "Custom") return;
+        const next = portPresetSize(value as keyof typeof PORT_PRESETS, shape.portClearance);
+        onUpdate({ ...next, size: Math.max(next.width, baseDepth) });
+      } },
+      { type: "select", label: "Opening Profile", value: shape.portProfile ?? "rounded", options: [...ENCLOSURE_ENUM_VALUES.portProfile], onChange: (value) => onUpdate({ portProfile: value as WorkplaneShape["portProfile"] }) },
+      { label: "Extra Clearance", value: shape.portClearance ?? 0, min: 0, max: 2, step: 0.05, onChange: (portClearance) => {
+        const delta = portClearance - (shape.portClearance ?? 0);
+        onUpdate({ portClearance, ...(preset ? portPresetSize(preset, portClearance) : { width: Math.max(0.01, baseWidth + 2 * delta), height: Math.max(0.01, shape.height + 2 * delta), cornerFillet: Math.max(0, (shape.cornerFillet ?? 0) + delta) }) });
+      } },
+      { label: "Corner Radius", value: shape.cornerFillet ?? 1.85, min: 0, max: Math.min(width, shape.height) / 2, step: 0.1, onChange: (cornerFillet) => onUpdate({ cornerFillet }) },
+      ...enclosureDimensions,
+    ];
+  }
   const threadMode = shape.kind === "screw" ? "external" : shape.kind === "nut" ? "internal" : shape.threadMode ?? "none";
   const threadDiameter = threadMode === "internal"
     ? normalizeBoreDiameter(shape.boreDiameter, Math.min(width, depth))
@@ -349,7 +533,7 @@ function getShapePropertiesWithAppLimits(shape: WorkplaneShape, onUpdate: ShapeI
     return properties;
   }
 
-  if (shape.kind === "counterbore" || shape.kind === "countersink") {
+  if (shape.kind === "counterbore" || shape.kind === "countersink" || shape.kind === "doubleCountersink") {
     return [
       { label: "Shaft Diameter", value: shape.screwHoleShaft ?? 3.4, min: 0.1, max: width * 0.95, step: 0.1, onChange: (screwHoleShaft) => onUpdate({ screwHoleShaft }) },
       ...(shape.kind === "counterbore"
@@ -440,7 +624,7 @@ function getShapePropertiesWithAppLimits(shape: WorkplaneShape, onUpdate: ShapeI
     ];
   }
 
-  if (shape.kind === "halfSphere") {
+  if (shape.kind === "halfSphere" || shape.kind === "paraboloid") {
     return [
       { label: "Steps", value: shape.steps ?? 32, min: 6, max: 64, step: 1, onChange: (steps) => onUpdate({ steps: Math.round(steps) }) },
       { label: "Length", value: depth, min: MIN_SHAPE_SIZE, max: 160, onChange: setDepth },
@@ -607,7 +791,7 @@ function getShapeProperties(shape: WorkplaneShape, onUpdate: ShapeInspectorUpdat
   if (customLimit === undefined) return properties;
   return properties.map((property) => {
     if (property.type === "text" || property.type === "select") return property;
-    if (["Length", "Width", "Height"].includes(property.label)) return { ...property, max: customLimit };
+    if (["Length", "Width", "Height"].includes(property.label)) return { ...property, max: shape.kind === "knurl" ? Math.min(500, customLimit) : customLimit };
     if (["Top Radius", "Base Radius"].includes(property.label)) return { ...property, max: customLimit / 2 };
     return property;
   });
@@ -657,7 +841,7 @@ export function ShapeInspector({
     : [];
   const taper = shapeTaperDimensions(shape);
   const taperDimensionMax = workspace.shapeCustomizations[shape.kind]?.maxDimension ?? 480;
-  const supportsTaper = (!isSketchExtrusion(shape) || shapeHasTaper(shape)) && !["gear", "screw", "washer", "nut"].includes(shape.kind) && !(shape.kind === "cylinder" && shape.threadMode !== undefined && shape.threadMode !== "none");
+  const supportsTaper = (!isSketchExtrusion(shape) || shapeHasTaper(shape)) && !["gear", "screw", "washer", "nut", "pulley"].includes(shape.kind) && !(shape.kind === "cylinder" && shape.threadMode !== undefined && shape.threadMode !== "none");
   const taperProperties: ShapePropertyConfig[] = supportsTaper ? [
     {
       label: "Top Length",
@@ -842,6 +1026,21 @@ export function ShapeInspector({
               />
             ) : null}
             <ShapePropertyRows properties={primaryProperties} workspace={workspace} disabled={locked} onInteractionActiveChange={onInteractionActiveChange} />
+            {shape.kind === "pulley" ? <p>GT2: fixed 2 mm pitch. Diameter and total height follow the teeth, band, flanges and hub. Width handles choose a tooth count; height handles change belt width. Test fit before loading a belt.</p> : null}
+            {shape.kind === "gridfinity" ? <p>42 mm grid; up to 4 × 4 cells. Bins use 7 mm height units, a 1.2 mm floor and optional 6.5 × 2.4 mm magnet pockets. Test-print a foot/socket before making a large set.</p> : null}
+            {shape.kind === "hinge" ? <p>Two separate leaves with an integrated pin, printed flat. Clearance applies around the pin and between knuckles. Test your printer and material; bridges can sag and fuse moving parts.</p> : null}
+            {shape.kind === "knurl" && shape.knurlPattern === "diamond" ? <p>Crossed knurls are mesh-only for geometry exports: use STL, OBJ or 3MF. SKF/compatible LYL keep their settings editable. Choose Straight for native STEP.</p> : null}
+            {shape.kind === "ruler" ? <p>Millimetre scale starts at the left edge. Engraved ticks are 1 mm apart, numbered every 10 mm. Print at 100% and check against a calibrated rule; shrinkage affects accuracy.</p> : null}
+            {shape.kind === "flatSpring" ? <p>Rounded serpentine band with plain ends. Band width is limited to keep turns apart. Test the material and layer direction; this is not a rated load-bearing spring. SKF keeps its settings editable.</p> : null}
+            {shape.kind === "loft" ? <p>Solid ruled transition between rectangular or round ends, with the top no wider than the bottom. No twist, offset, hollow wall or middle sections. SKF preserves its controls.</p> : null}
+            {shape.kind === "vase" ? <p>Hollow quadratic body with an open neck and closed floor. Wall thickness is radial before elliptical stretching. Not a spiral-vase-mode solid; check the slicer and water-tightness. SKF preserves its controls.</p> : null}
+            {shape.kind === "tag" ? <p>Raised bold text/icon on a rounded plate with a 4 mm key-ring hole. Text is fitted uniformly; unsupported font characters are rejected. SKF preserves its controls.</p> : null}
+            {shape.kind === "qrCode" ? <p>UTF-8, medium error correction, four-module quiet zone. Modules: {(shape.width / (qrMatrix(shape.text ?? "https://example.com").length + 8)).toFixed(2)} mm; aim for at least 0.8 mm. Print raised modules dark on a light plate, using a filament change or paint. Scan a test print; geometry alone does not guarantee readability. SKF preserves its controls.</p> : null}
+            {shape.kind === "hirth" ? <p>Symmetric radial teeth. A second copy turned over mates at whole-tooth increments. Root material and bore walls are retained; test fit before applying load.</p> : null}
+            {shape.kind === "knurl" ? <p>Groove count is limited by pitch and mesh budget. Crossed grooves are tessellated; check the preview and slicer before printing.</p> : null}
+            {shape.kind === "screwBoss" ? <p>Preset insert/pilot sizes are starting points. Test the fit against the fastener datasheet. Set pocket depth equal to height for a through hole. Hole mode cuts only the pocket.</p> : null}
+            {shape.kind === "snapFit" && shape.snapFitPart !== "catch" ? <p>Estimated root strain: {(snapFitPlan(shape).strain * 100).toFixed(1)}%. This is not a strength guarantee; test the material and clearance. Parameters are limited to what fits inside the box.</p> : null}
+            {shape.kind === "port" ? <p>Presets include nominal fitting room; Extra Clearance adds room per side. Check the actual connector drawing. These are cutters along the local depth axis.</p> : null}
           </div>
         ) : null}
       </div>
@@ -1063,20 +1262,26 @@ export function RangeProperty({
   );
 }
 
-function TextProperty({ label, value, disabled, onChange, onInteractionActiveChange }: TextPropertyConfig & { disabled?: boolean; onInteractionActiveChange?: (active: boolean) => void }) {
+function TextProperty({ label, value, disabled, onChange, onInteractionActiveChange, maxLength = 24, validate }: TextPropertyConfig & { disabled?: boolean; onInteractionActiveChange?: (active: boolean) => void }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const error = validate?.(draft) ?? "";
   return (
     <label className="text-property">
       <span>{label}</span>
       <input
         type="text"
-        value={value}
+        value={validate ? draft : value}
         disabled={disabled}
-        maxLength={24}
+        maxLength={maxLength}
+        aria-invalid={Boolean(error)}
+        onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
         spellCheck={false}
         onFocus={() => onInteractionActiveChange?.(true)}
         onBlur={() => onInteractionActiveChange?.(false)}
-        onChange={(event) => onChange(event.currentTarget.value)}
+        onChange={(event) => { const next = event.currentTarget.value; setDraft(next); if (!validate?.(next)) onChange(next); }}
       />
+      {error ? <small role="alert">{error}</small> : null}
     </label>
   );
 }

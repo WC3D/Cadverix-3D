@@ -35,6 +35,15 @@ import { createDovetailGeometry } from "@/lib/dovetailGeometry";
 import { createSpringGeometry } from "@/lib/springGeometry";
 import { createHoneycombGeometry } from "@/lib/honeycombGeometry";
 import { createBentTubeGeometry } from "@/lib/bentTubeGeometry";
+import { createEnclosureGeometry } from "@/lib/enclosureGeometry";
+import { createPulleyGeometry } from "@/lib/pulleyGeometry";
+import { pulleySizedPatch } from "@/lib/pulleySettings";
+import { createHirthGeometry, createKnurlGeometry } from "@/lib/mechanicalGeometry";
+import { createCurvedPrimitiveGeometry } from "@/lib/curvedPrimitives";
+import { createFinishingWasherGeometry } from "@/lib/finishingWasherGeometry";
+import { createFlatSpringGeometry } from "@/lib/flatSpringGeometry";
+import { createProfileGeneratorGeometry } from "@/lib/profileGeneratorGeometry";
+import { createPracticalShapeGeometry, setPracticalGeometryRuntime } from "@/lib/practicalShapeGeometry";
 import { regularPolygonFootprintScale } from "@/lib/regularPolygonFootprint";
 import {
   ToolbarAlignIcon,
@@ -82,6 +91,8 @@ import { DEFAULT_SECTION } from "@/lib/viewportInspection";
 import { DEFAULT_HOLE_PATTERN, faceHolePattern } from "@/lib/holePattern";
 import { independentLibraryShape } from "@/lib/customShapeCopies";
 import { modelingPatternSteps, type PatternOptions } from "@/lib/modelingPatterns";
+import { equalGapOffsets } from "@/lib/alignDistribute";
+import { CLEARANCE_MAX_TRIANGLES, type ClearanceMeshInput } from "@/lib/clearanceTypes";
 import { PRINTER_PRESETS } from "@/lib/printerPresets";
 import { EMPTY_ELECTRONICS, parseElectronics, type ElectronicsDocument } from "@/pcb/pcbDocument";
 import { pcbGeometryRevision } from "@/pcb/pcbRevision";
@@ -209,6 +220,7 @@ import {
   SKETCHFORGE_MCP_HEARTBEAT_MS,
   SKETCHFORGE_MCP_POLL_RETRY_MS,
   SKETCHFORGE_MCP_ROUTE,
+  type SketchForgeMcpApiPayload,
   type SketchForgeMcpCommand,
   type SketchForgeMcpSceneSummary,
   type SketchForgeMcpShapeSummary,
@@ -1245,6 +1257,7 @@ function getManifoldRuntime() {
     })
     .then((runtime) => {
       runtime.setup();
+      setPracticalGeometryRuntime(runtime);
       return runtime;
     });
   return manifoldRuntimePromise;
@@ -1803,6 +1816,19 @@ function meshDataToCadTransfer(mesh: MeshData) {
   const indices = new Uint32Array(mesh.faces.length * 3);
   mesh.faces.forEach((face, index) => indices.set(face, index * 3));
   return { positions, indices };
+}
+
+function clearanceMeshesForSources(sources: WorkplaneShape[]): ClearanceMeshInput[] {
+  let triangles = 0;
+  return sources.map((source) => {
+    if (source.importedMesh && source.importedMesh.triangleCount + triangles > CLEARANCE_MAX_TRIANGLES) throw new Error("Clearance checks support at most 250,000 input triangles. Simplify or check a smaller selection.");
+    let mesh: MeshData;
+    try { mesh = meshForShape(source); }
+    catch (error) { return { id: source.id, name: source.name, error: error instanceof Error ? error.message : "Could not read geometry" }; }
+    triangles += mesh.faces.length;
+    if (triangles > CLEARANCE_MAX_TRIANGLES) throw new Error("Clearance checks support at most 250,000 input triangles. Simplify or check a smaller selection.");
+    return { id: source.id, name: source.name, ...meshDataToCadTransfer(mesh) };
+  });
 }
 
 function cadModifierTransferParts(partInputs: CadModifierPartInput[]) {
@@ -2405,7 +2431,7 @@ function bufferGeometryToMeshData(name: string, geometry: THREE.BufferGeometry):
   prepared.computeVertexNormals();
   prepared.computeBoundingBox();
   const minY = prepared.boundingBox?.min.y ?? 0;
-  if (Math.abs(minY) > 0.000001) {
+  if (!geometry.userData.keepsItsHeight && Math.abs(minY) > 0.000001) {
     prepared.translate(0, -minY, 0);
     prepared.computeBoundingBox();
   }
@@ -2674,6 +2700,7 @@ function geometryMeshForShape(shape: WorkplaneShape): MeshData | null {
       break;
     case "counterbore":
     case "countersink":
+    case "doubleCountersink":
       geometry = createScrewHoleGeometry({ ...shape, kind: shape.kind, width, depth, height });
       break;
     case "dovetail":
@@ -2688,6 +2715,26 @@ function geometryMeshForShape(shape: WorkplaneShape): MeshData | null {
     case "bentTube":
       geometry = createBentTubeGeometry({ ...shape, width, depth, height });
       break;
+    case "screwBoss":
+    case "snapFit":
+    case "rib":
+    case "port":
+      geometry = createEnclosureGeometry({ ...shape, width, depth, height });
+      break;
+    case "pulley": geometry = createPulleyGeometry(shape); break;
+    case "hirth": geometry = createHirthGeometry({ ...shape, width, depth, height }); break;
+    case "knurl": geometry = createKnurlGeometry({ ...shape, width, depth, height }); break;
+    case "curvedCone":
+    case "paraboloid": geometry = createCurvedPrimitiveGeometry({ ...shape, width, depth, height }); break;
+    case "gridfinity":
+    case "tag":
+    case "qrCode":
+    case "ruler":
+    case "hinge": geometry = createPracticalShapeGeometry({ ...shape, width, depth, height }); break;
+    case "finishingWasher": geometry = createFinishingWasherGeometry({ ...shape, width, depth, height }); break;
+    case "flatSpring": geometry = createFlatSpringGeometry({ ...shape, width, depth, height }); break;
+    case "loft":
+    case "vase": geometry = createProfileGeneratorGeometry({ ...shape, width, depth, height }); break;
     case "sphere":
       geometry = new THREE.SphereGeometry(1, sphereTessellation(shape.steps).widthSegments, sphereTessellation(shape.steps).heightSegments);
       geometry.scale(width / 2, height / 2, depth / 2);
@@ -3395,7 +3442,7 @@ function meshAabb(shape: WorkplaneShape): Cuboid {
 
 const ALIGN_EPSILON = 0.0005;
 const ALIGN_AXES: AlignAxis[] = ["x", "y", "z"];
-const ALIGN_TARGETS: AlignTarget[] = ["min", "center", "max"];
+const ALIGN_TARGETS: AlignTarget[] = ["min", "center", "max", "distribute"];
 
 function alignCoordinate(bounds: Cuboid, axis: AlignAxis, target: AlignTarget) {
   const min = axis === "x" ? bounds.minX : axis === "y" ? bounds.minY : bounds.minZ;
@@ -3410,6 +3457,7 @@ function alignCoordinate(bounds: Cuboid, axis: AlignAxis, target: AlignTarget) {
 }
 
 function alignmentLabel(axis: AlignAxis, target: AlignTarget) {
+  if (target === "distribute") return `with equal gaps along ${axis === "y" ? "Z" : axis === "z" ? "Y" : "X"}`;
   if (axis === "x") {
     return target === "min" ? "left" : target === "max" ? "right" : "center";
   }
@@ -3417,6 +3465,13 @@ function alignmentLabel(axis: AlignAxis, target: AlignTarget) {
     return target === "min" ? "front" : target === "max" ? "back" : "middle";
   }
   return target === "min" ? "bottom" : target === "max" ? "top" : "middle";
+}
+
+function distributionForSelection(selection: WorkplaneShape[], boundsById: Map<string, Cuboid>, anchorId: string | null, axis: AlignAxis) {
+  return equalGapOffsets(selection.map((shape) => {
+    const bounds = boundsById.get(shape.id)!;
+    return { id: shape.id, min: alignCoordinate(bounds, axis, "min"), max: alignCoordinate(bounds, axis, "max"), fixed: !!shape.locked || shape.id === anchorId };
+  }));
 }
 
 function alignmentStatuses(selection: WorkplaneShape[], anchorId: string | null): AlignHandleStatus[] {
@@ -3430,6 +3485,13 @@ function alignmentStatuses(selection: WorkplaneShape[], anchorId: string | null)
 
   return ALIGN_AXES.flatMap((axis) =>
     ALIGN_TARGETS.map((target) => {
+      if (target === "distribute") {
+        const { offsets, problem } = distributionForSelection(selection, boundsById, anchorId, axis);
+        return {
+          axis, target, aligned: !problem && offsets.size === 0, disabled: !!problem || offsets.size === 0,
+          title: problem ? `Distribute ${alignmentLabel(axis, target)}: ${problem}` : `${offsets.size ? "Distribute" : "Already distributed"} ${alignmentLabel(axis, target)}`,
+        };
+      }
       const targetValue = alignCoordinate(referenceBounds, axis, target);
       const aligned = selection.every((shape) => {
         const bounds = boundsById.get(shape.id);
@@ -3467,6 +3529,7 @@ function alignedShapesForSelection(
   const anchorBounds = anchorId ? boundsById.get(anchorId) ?? null : null;
   const referenceBounds = anchorBounds ?? boundsForCuboids(Array.from(boundsById.values()));
   const targetValue = alignCoordinate(referenceBounds, axis, target);
+  const distribution = target === "distribute" ? distributionForSelection(selectedShapes, boundsById, anchorId, axis) : null;
   let moved = 0;
 
   const nextShapes = shapes.map((shape) => {
@@ -3477,7 +3540,7 @@ function alignedShapesForSelection(
     if (!bounds) {
       return shape;
     }
-    const delta = targetValue - alignCoordinate(bounds, axis, target);
+    const delta = distribution ? distribution.offsets.get(shape.id) ?? 0 : targetValue - alignCoordinate(bounds, axis, target);
     if (Math.abs(delta) <= ALIGN_EPSILON) {
       return shape;
     }
@@ -3491,7 +3554,7 @@ function alignedShapesForSelection(
     return { ...shape, elevation: cleanNearZero(Number(((shape.elevation ?? 0) + delta).toFixed(4)), ALIGN_EPSILON) };
   });
 
-  return { nextShapes, moved };
+  return { nextShapes, moved, problem: distribution?.problem ?? null };
 }
 
 function effectiveAlignmentAnchorId(selection: WorkplaneShape[], requestedAnchorId: string | null) {
@@ -6343,6 +6406,8 @@ export function CadverixEditor({
   const [menuOpen, setMenuOpen] = useState(false);
   const [topPanel, setTopPanel] = useState<TopPanel>(null);
   const [stepExporting, setStepExporting] = useState(false);
+  const stepExportAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => stepExportAbortRef.current?.abort(), []);
   const [skfExporting, setSkfExporting] = useState(false);
   const [alignMode, setAlignMode] = useState(false);
   const [alignAnchorId, setAlignAnchorId] = useState<string | null>(null);
@@ -9195,7 +9260,7 @@ export function CadverixEditor({
             return shape;
           }
 
-          const patched = { ...shape, ...cleanedPatch };
+          const patched = { ...shape, ...pulleySizedPatch(shape, cleanedPatch) };
           const canonicalBase = canonicalizeShape("hole" in cleanedPatch ? withHoleMode(patched, Boolean(cleanedPatch.hole), cleanedPatch.color) : patched);
           const canonical = bakeTransform ? canonicalizeShape(bakeShapeTransformIntoMesh(canonicalBase)) : canonicalBase;
           if (workplaneShapesEqual(shape, canonical)) {
@@ -9494,7 +9559,7 @@ export function CadverixEditor({
         setMirrorMode(false);
         setMirrorPreviewAxis(null);
       }
-      setNotice(next ? "Align: choose a dot, or click a selected shape to anchor it" : "Align cancelled");
+      setNotice(next ? "Align: choose a dot, or an equal-gap diamond (3+ shapes); click a selected shape to anchor it" : "Align cancelled");
       return next;
     });
   }, [selectedShapes.length]);
@@ -9524,15 +9589,15 @@ export function CadverixEditor({
         return;
       }
 
-      const { nextShapes, moved } = alignedShapesForSelection(shapes, selectedIds, selectedShapes, effectiveAlignAnchorId, axis, target);
+      const { nextShapes, moved, problem } = alignedShapesForSelection(shapes, selectedIds, selectedShapes, effectiveAlignAnchorId, axis, target);
       setAlignPreview(null);
 
       if (moved === 0) {
-        setNotice("Already aligned");
+        setNotice(problem ?? (target === "distribute" ? "Already distributed with equal gaps" : "Already aligned"));
         return;
       }
 
-      commitShapes(nextShapes, selectedIds, `Aligned ${moved} shape${moved === 1 ? "" : "s"} ${alignmentLabel(axis, target)}`);
+      commitShapes(nextShapes, selectedIds, `${target === "distribute" ? "Distributed" : "Aligned"} ${moved} shape${moved === 1 ? "" : "s"} ${alignmentLabel(axis, target)}`);
     },
     [commitShapes, effectiveAlignAnchorId, selectedIds, selectedShapes, shapes],
   );
@@ -10689,7 +10754,7 @@ export function CadverixEditor({
         if (typeof params.bevel === "number" && Number.isFinite(params.bevel)) patch.bevel = Math.max(0, params.bevel);
         const nextShapes = currentShapes().map((shape) => {
           if (shape.id !== target.id) return shape;
-          const patched = { ...shape, ...cleanShapePatch(patch) };
+          const patched = { ...shape, ...pulleySizedPatch(shape, cleanShapePatch(patch)) };
           const width = shapeWidth(patched);
           const depth = shapeDepth(patched);
           const canonical = canonicalizeShape({ ...patched, size: Math.max(width, depth) });
@@ -10879,39 +10944,53 @@ export function CadverixEditor({
     let polling = false;
     let pollAbortController: AbortController | null = null;
     let pollRetryTimer: number | null = null;
+    let heartbeatTimer: number | null = null;
 
-    const heartbeat = () => {
-      const projectInfo = projectInfoRef.current;
-      const currentShapes = shapesRef.current;
-      void fetch(SKETCHFORGE_MCP_ROUTE, {
+    const stopBridge = () => {
+      stopped = true;
+      if (heartbeatTimer !== null) window.clearInterval(heartbeatTimer);
+      if (pollRetryTimer !== null) window.clearTimeout(pollRetryTimer);
+      pollAbortController?.abort();
+      window.removeEventListener("focus", heartbeat);
+      document.removeEventListener("visibilitychange", heartbeat);
+    };
+    const post = async (payload: SketchForgeMcpApiPayload, signal?: AbortSignal) => {
+      const response = await fetch(SKETCHFORGE_MCP_ROUTE, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: "heartbeat",
-          editor: {
-            ...identity,
-            projectId: projectInfo.projectId,
-            projectName: projectInfo.projectName,
-            url: window.location.href,
-            focused: document.visibilityState === "visible" && document.hasFocus(),
-            shapeCount: currentShapes.length,
-            selectedCount: selectedIdsRef.current.length,
-            notice: noticeRef.current,
-            lastError: edgeModifierRef.current?.error ?? lastMcpErrorRef.current,
-          },
-        }),
+        body: JSON.stringify(payload),
+        signal,
+      });
+      if ([401, 403, 404].includes(response.status)) stopBridge();
+      return response;
+    };
+
+    const heartbeat = () => {
+      if (stopped) return;
+      const projectInfo = projectInfoRef.current;
+      const currentShapes = shapesRef.current;
+      void post({
+        type: "heartbeat",
+        editor: {
+          ...identity,
+          projectId: projectInfo.projectId,
+          projectName: projectInfo.projectName,
+          url: window.location.href,
+          focused: document.visibilityState === "visible" && document.hasFocus(),
+          shapeCount: currentShapes.length,
+          selectedCount: selectedIdsRef.current.length,
+          notice: noticeRef.current,
+          lastError: edgeModifierRef.current?.error ?? lastMcpErrorRef.current,
+        },
       }).catch(() => undefined);
     };
 
     const submitResult = (commandId: string, ok: boolean, data?: unknown, error?: string) => {
-      void fetch(SKETCHFORGE_MCP_ROUTE, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: "result",
-          editorId: identity.editorId,
-          result: { commandId, ok, data, error, completedAt: Date.now() },
-        }),
+      if (stopped) return;
+      void post({
+        type: "result",
+        editorId: identity.editorId,
+        result: { commandId, ok, data, error, completedAt: Date.now() },
       }).catch(() => undefined);
     };
 
@@ -10921,12 +11000,7 @@ export function CadverixEditor({
       let retry = false;
       pollAbortController = new AbortController();
       try {
-        const response = await fetch(SKETCHFORGE_MCP_ROUTE, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ type: "poll", editorId: identity.editorId }),
-          signal: pollAbortController.signal,
-        });
+        const response = await post({ type: "poll", editorId: identity.editorId }, pollAbortController.signal);
         if (!response.ok) throw new Error(`Cadverix 3D MCP poll returned HTTP ${response.status}`);
         const payload = (await response.json().catch(() => null)) as { command?: SketchForgeMcpCommand | null } | null;
         const command = payload?.command;
@@ -10959,17 +11033,10 @@ export function CadverixEditor({
 
     heartbeat();
     void poll();
-    const heartbeatTimer = window.setInterval(heartbeat, SKETCHFORGE_MCP_HEARTBEAT_MS);
+    heartbeatTimer = window.setInterval(heartbeat, SKETCHFORGE_MCP_HEARTBEAT_MS);
     window.addEventListener("focus", heartbeat);
     document.addEventListener("visibilitychange", heartbeat);
-    return () => {
-      stopped = true;
-      window.clearInterval(heartbeatTimer);
-      if (pollRetryTimer !== null) window.clearTimeout(pollRetryTimer);
-      pollAbortController?.abort();
-      window.removeEventListener("focus", heartbeat);
-      document.removeEventListener("visibilitychange", heartbeat);
-    };
+    return stopBridge;
   }, []);
 
   useEffect(() => {
@@ -11193,13 +11260,15 @@ export function CadverixEditor({
       return;
     }
     setStepExporting(true);
-    setNotice("Building B-Rep… first STEP export loads the OpenCascade kernel (~22 MB), one time per session");
+    const controller = new AbortController();
+    stepExportAbortRef.current = controller;
+    setNotice("Building exact STEP in a background worker… detailed knurls may take a few seconds");
     try {
-      const { exportShapesToStep } = await import("@/lib/stepExport");
-      const { blob, exportedCount, skipped } = await exportShapesToStep(sourceShapes);
+      const worker = new Worker(new URL("../workers/stepExport.worker.ts", import.meta.url), { type: "module" });
+      const { blob, exportedCount, skipped } = await modifierWorkerRequest<import("@/lib/stepExport").StepExportResult>(worker, { shapes: sourceShapes }, controller.signal, "STEP export");
       const text = await blob.text();
       const result = await downloadTextFile(projectExportFileName(exportName, "step"), text, "application/step");
-      const skipNote = skipped.length > 0 ? `; skipped ${skipped.length} non-primitive shape${skipped.length === 1 ? "" : "s"}` : "";
+      const skipNote = skipped.length > 0 ? `; skipped: ${skipped.map((item) => `${item.name} (${item.reason})`).join("; ")}` : "";
       if (result.mode === "folder") {
         setNotice(`Saved STEP (${exportedCount} bod${exportedCount === 1 ? "y" : "ies"}) to ${result.path}${skipNote}`);
       } else {
@@ -11208,6 +11277,7 @@ export function CadverixEditor({
     } catch (error: unknown) {
       setNotice(error instanceof Error ? error.message : "Could not export STEP");
     } finally {
+      stepExportAbortRef.current = null;
       setStepExporting(false);
     }
   }, [hasSelection, projectName, selectedShapes, shapes, stepExporting]);
@@ -12258,6 +12328,7 @@ export function CadverixEditor({
           </>
         ) : (
           <WorkplaneViewport
+            practicalRuntimeReady={referenceGeometryRuntime !== null}
             theme={activeTheme}
             externalWorkspace={workspaceSettings}
           shapes={solidModifier?.preview ? [...viewportShapes.filter((shape) => solidModifier.preview!.keepSource || !solidModifier.ids.includes(shape.id)), ...solidModifier.preview.shapes.map((shape) => ({ ...shape, locked: true }))] : patternPreview.length ? [...viewportShapes, ...patternPreview] : viewportShapes}
@@ -12336,6 +12407,7 @@ export function CadverixEditor({
         /> : null}
         {toolbarMode === "geometry" && modelingToolsOpen ? <ModelingTools
           activeSection={modelingToolSection}
+          clearance={{ shapes, selectedIds, readMeshes: clearanceMeshesForSources, onLocate: (ids) => { setSelectedIds(ids); selectedIdsRef.current = ids; setNotice("Clearance pair selected. Press Shift+F to focus the view."); } }}
           onSelectSection={showModelingTools}
           holeSettings={holeSettings} onHoleSettings={(settings) => { setHoleSettings(settings); setHoleDraft(null); setPatternPreview([]); }}
           holeCount={holeDraft?.cutters.length ?? 0} holeBusy={holeBusy} onApplyHoles={applyHolePattern}
@@ -12540,7 +12612,7 @@ export function CadverixEditor({
           event.currentTarget.value = "";
         }}
       />
-      <div className="editor-toast" role="status">
+      <div className="editor-toast" role="status" title={notice} tabIndex={0}>
         {notice}
       </div>
       <pre data-codex-state hidden>
@@ -13248,6 +13320,7 @@ function SecondaryToolbar({
     { label: "Face hole pattern", icon: CircleDot, action: () => onModelingTools("holes"), enabled: canEdgeModify && geometryActionsEnabled },
     { label: "Shell / hollow", icon: Square, action: () => onModelingTools("shell"), enabled: canEdgeModify && geometryActionsEnabled },
     { label: "Modeling tools", icon: ToolbarDuplicateIcon, action: () => onModelingTools(), enabled: geometryActionsEnabled },
+    { label: "Check clearance", icon: Ruler, action: () => onModelingTools("clearance"), enabled: geometryActionsEnabled },
     { label: "Snap to grid", icon: ToolbarSnapGridIcon, action: onSnap, enabled: hasSelection && geometryActionsEnabled },
     { label: "Chamfer", icon: ToolbarChamferIcon, action: onChamfer, enabled: canEdgeModify && geometryActionsEnabled, active: edgeModifierKind === "chamfer" },
     { label: "Fillet", icon: ToolbarFilletIcon, action: onFillet, enabled: canEdgeModify && geometryActionsEnabled, active: edgeModifierKind === "fillet" },
@@ -13806,7 +13879,7 @@ function SecondaryToolbar({
       </div>
       <div className="toolbar-title-row">
         <CommandPalette commands={[
-          ...[["Clipboard", leftTools], ["Visibility", visibilityTools], ["Combine", combineTools], ["Modify", modifyTools], ["Arrange", arrangeTools]].flatMap(([group, tools]) => (tools as typeof leftTools).map((tool) => ({ id: `tool-${tool.label}`, label: tool.label, group: group as string, enabled: tool.enabled && toolbarMode === "geometry", action: tool.action, keywords: tool.label === "Modeling tools" ? "patterns shell hollow section overhang pivots holes custom shapes" : tool.label === "Fillet" ? "round edges" : "" }))),
+          ...[["Clipboard", leftTools], ["Visibility", visibilityTools], ["Combine", combineTools], ["Modify", modifyTools], ["Arrange", arrangeTools]].flatMap(([group, tools]) => (tools as typeof leftTools).map((tool) => ({ id: `tool-${tool.label}`, label: tool.label, group: group as string, enabled: tool.enabled && toolbarMode === "geometry", action: tool.action, keywords: tool.label === "Modeling tools" ? "patterns shell hollow section overhang pivots holes custom shapes" : tool.label === "Align" ? "distribute equal gaps spacing" : tool.label === "Fillet" ? "round edges" : "" }))),
           ...[...toolbarBasicShapeAssets, ...toolbarGeneratorAssets].map((shape) => ({ id: `shape-${shape.id}`, label: `Add ${shape.name}`, group: "Shapes", enabled: toolbarMode === "geometry" && geometryActionsEnabled, action: () => addShapeFromMenu(shape) })),
           ...(["geometry", "sketch", "drawing"] as const).map((mode) => ({ id: `mode-${mode}`, label: `${mode[0].toUpperCase()}${mode.slice(1)} workspace`, group: "Workspaces", enabled: !sketchActive, action: () => selectToolbarMode(mode) })),
         ]} />
@@ -13960,7 +14033,7 @@ function TopActionPanel({
     step: {
       label: "STEP",
       description: "CAD / B-Rep",
-      note: "Keeps supported primitives, generated fasteners, and internal or external threads as precise CAD geometry.",
+      note: "Keeps supported primitives, mechanical and enclosure generators, and threads as precise CAD geometry. Unsupported variants are reported, never replaced by faceted bodies.",
     },
     svg: {
       label: "SVG",

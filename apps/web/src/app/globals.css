@@ -3738,19 +3738,20 @@ button {
   left: 64px;
   bottom: 18px;
   z-index: 50;
-  max-width: min(420px, calc(100vw - 380px));
+  max-width: min(640px, calc(100vw - 80px));
+  max-height: 40vh;
   padding: 8px 12px;
-  overflow: hidden;
+  overflow: auto;
   color: #2b455c;
   font-size: 13px;
   font-weight: 800;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
   background: rgba(255, 255, 255, 0.92);
   border: 1px solid #cfdce5;
   border-radius: 3px;
   box-shadow: 0 2px 10px rgba(28, 48, 68, 0.14);
-  pointer-events: none;
+  pointer-events: auto;
 }
 
 .editor-body {
@@ -6316,6 +6317,11 @@ html[data-theme="dark"] .sketch-grid-settings {
   cursor: pointer;
   pointer-events: auto;
   transform: translate(-50%, -50%);
+}
+
+.align-dot.target-distribute {
+  border-radius: 2px;
+  transform: translate(-50%, -50%) rotate(45deg);
 }
 
 .align-dot:hover:not(:disabled),

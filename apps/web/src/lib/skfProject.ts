@@ -12,6 +12,11 @@ import { parseDrawingSheet } from "@/lib/drawingSheet";
 import { parseElectronics, type ElectronicsDocument } from "@/pcb/pcbDocument";
 import { orderedSketchNodes } from "@/lib/parametricSketches";
 import { threePointConstructionPlanePose } from "@/lib/constructionPlanes";
+import { ENCLOSURE_ENUM_VALUES, ENCLOSURE_NUMERIC_LIMITS } from "@/lib/enclosureShapeFields";
+import { MECHANICAL_NUMERIC_LIMITS } from "@/lib/mechanicalShapeFields";
+import { PRACTICAL_NUMERIC_LIMITS } from "@/lib/practicalShapeSettings";
+import { printedLabelTextError } from "@/lib/printedLabelPlans";
+import { assertNativeLylCompatible, nativeLylPlacement, NATIVE_LYL_KINDS } from "@/lib/nativeLylSupport";
 import type { CadDisplayEdge, GridSize, ProjectAsset, ProjectAssetSourceFormat, SketchOperation, SketchRevolveSettings, WorkplaneNote, WorkplaneShape, WorkplaneWorkspaceSettings } from "@/types/sketchforge";
 
 export const SKF_SCHEMA_ID = "com.sketchforge.project";
@@ -70,8 +75,8 @@ export const SKF_LIMITS = {
 const SHAPE_KINDS = new Set([
   "box", "cylinder", "sphere", "sketch", "scribble", "cone", "pyramid", "roof", "text", "roundRoof",
   "halfSphere", "torus", "tube", "gear", "screw", "washer", "nut", "ring", "wedge", "polygon", "icosahedron", "constructionPlane", "mesh",
-  "roundedBox", "ellipse", "slot", "star", "heart", "crescent", "teardrop", "counterbore", "countersink", "dovetail", "spring", "honeycomb",
-  "bentTube", "sketchProfile",
+  "roundedBox", "ellipse", "slot", "star", "heart", "crescent", "teardrop", "counterbore", "countersink", "dovetail", "spring", "honeycomb", "doubleCountersink", "finishingWasher", "flatSpring", "ruler",
+  "bentTube", "sketchProfile", "screwBoss", "snapFit", "rib", "port", "pulley", "hirth", "knurl", "curvedCone", "paraboloid", "gridfinity", "hinge", "loft", "vase", "tag", "qrCode",
 ]);
 
 const FEATURE_TYPES = new Set([
@@ -648,6 +653,8 @@ async function serializeShapeNode(
     ...baseDefinition
   } = canonicalizeShape(shape);
   const definition: Record<string, unknown> = { ...baseDefinition };
+  if (builder.flavor === "lyl") Object.assign(definition, nativeLylPlacement(shape));
+  if (builder.flavor === "lyl" && shape.kind === "screwBoss") definition.screwBossDiameter = shape.width;
   // Display edges are the largest part of a CAD object and stay identical across
   // undo states, so they live in a deduplicated asset instead of in every state.
   const cadDisplayEdgesAssetId = cadDisplayEdges?.length ? (await builder.addDisplayEdges(cadDisplayEdges)).id : undefined;
@@ -890,12 +897,14 @@ function activeProjectIndexes(state: SkfStateV1) {
 }
 
 const LYL_SHAPE_KINDS = new Set([
+  ...NATIVE_LYL_KINDS,
   "box", "roundedBox", "cylinder", "slot", "ellipse", "sphere", "sketch", "scribble", "cone", "pyramid", "roof", "text", "roundRoof",
   "halfSphere", "torus", "tube", "bentTube", "star", "heart", "crescent", "gear", "honeycomb", "dovetail", "counterbore", "countersink",
   "teardrop", "spring", "ring", "wedge", "polygon", "icosahedron", "mesh",
 ]);
 
 function assertLylShapeCompatible(shape: WorkplaneShape) {
+  assertNativeLylCompatible(shape);
   if (shape.pcbInstance) throw new Error("Linked PCB references require a combined SKF project");
   if (!LYL_SHAPE_KINDS.has(shape.kind)) {
     throw new Error(`Layerling export does not support '${shape.name}' (${shape.kind}). Export SKF to preserve it.`);
@@ -1246,10 +1255,46 @@ function validateSketchProfile(value: unknown, label: string) {
 }
 
 function validateShapeDefinition(definition: Record<string, unknown>, label: string) {
+  if (definition.kind === "rib" && definition.ribFoot === true && definition.ribStyle === "gusset") throw new Error(`${label}: gusset feet are not supported; no foot was discarded`);
+  if (definition.tagIcon !== undefined && !["none", "star", "heart"].includes(String(definition.tagIcon))) throw new Error(`${label}.tagIcon is invalid`);
+  if (definition.kind === "tag" || definition.kind === "qrCode") {
+    const error = printedLabelTextError(String(definition.kind), typeof definition.text === "string" ? definition.text : "");
+    if (typeof definition.text !== "string" || error) throw new Error(`${label}.text: ${error || "text is required"}`);
+  }
+  for (const field of ["loftBottom", "loftTop"]) if (definition[field] !== undefined && definition[field] !== "rectangle" && definition[field] !== "round") throw new Error(`${label}.${field} is invalid`);
+  for (const field of ["ribFoot", "hirthReverse"]) if (definition[field] !== undefined && typeof definition[field] !== "boolean") throw new Error(`${label}.${field} must be boolean`);
+  for (const [field, [min, max]] of Object.entries(PRACTICAL_NUMERIC_LIMITS)) {
+    if (definition[field] === undefined) continue;
+    const value = finiteNumber(definition[field], `${label}.${field}`);
+    if (value < min || value > max || ["hingeKnuckles", "gridfinityCompartmentsX", "gridfinityCompartmentsZ", "hingeScrewHoles"].includes(field) && !Number.isInteger(value)) throw new Error(`${label}.${field} is outside its supported range`);
+  }
+  if (definition.gridfinityType !== undefined && definition.gridfinityType !== "bin" && definition.gridfinityType !== "baseplate") throw new Error(`${label}.gridfinityType is invalid`);
+  for (const field of ["gridfinityLip", "gridfinityMagnets"]) if (definition[field] !== undefined && typeof definition[field] !== "boolean") throw new Error(`${label}.${field} must be boolean`);
+  for (const [field, [min, max]] of Object.entries(MECHANICAL_NUMERIC_LIMITS)) {
+    if (definition[field] === undefined) continue;
+    const value = finiteNumber(definition[field], `${label}.${field}`);
+    if (value < min || value > max || field === "knurlCount" && !Number.isInteger(value)) throw new Error(`${label}.${field} is outside its supported range`);
+  }
+  if (definition.knurlPattern !== undefined && definition.knurlPattern !== "straight" && definition.knurlPattern !== "diamond") throw new Error(`${label}.knurlPattern is invalid`);
+  for (const [field, [min, max]] of Object.entries(ENCLOSURE_NUMERIC_LIMITS)) {
+    if (definition[field] === undefined) continue;
+    const value = finiteNumber(definition[field], `${label}.${field}`);
+    if (value < min || value > max) throw new Error(`${label}.${field} must be between ${min} and ${max}`);
+  }
+  for (const [field, values] of Object.entries(ENCLOSURE_ENUM_VALUES)) {
+    if (definition[field] !== undefined && (typeof definition[field] !== "string" || !(values as readonly string[]).includes(definition[field] as string))) throw new Error(`${label}.${field} is invalid`);
+  }
   const id = stringValue(definition.id, `${label}.id`);
   if (definition.rotationPivot !== undefined) finiteTuple(definition.rotationPivot, 3, `${label}.rotationPivot`);
   stringValue(definition.name, `${label}.name`);
   const kind = stringValue(definition.kind, `${label}.kind`);
+  if (kind === "pulley" || kind === "hirth") {
+    if (definition.teeth !== undefined) {
+      const teeth = finiteNumber(definition.teeth, `${label}.teeth`);
+      if (!Number.isInteger(teeth) || teeth < (kind === "pulley" ? 10 : 6) || teeth > (kind === "pulley" ? 200 : 90)) throw new Error(`${label}.teeth is outside its supported range`);
+    }
+    for (const field of ["centerHoleSize", "toothSize"]) if (definition[field] !== undefined && finiteNumber(definition[field], `${label}.${field}`) < 0) throw new Error(`${label}.${field} must not be negative`);
+  }
   if (!SHAPE_KINDS.has(kind)) throw new Error(`${label} has unknown shape type '${kind}'`);
   stringValue(definition.color, `${label}.color`);
   ["x", "z", "size", "width", "depth", "height", "rotation"].forEach((field) => finiteNumber(definition[field], `${label}.${field}`));
@@ -1485,6 +1530,7 @@ async function validateDocumentAndAssets(raw: unknown, files: ArchiveFiles) {
         if (link.unmodeledComponents !== undefined && (!Number.isInteger(link.unmodeledComponents) || Number(link.unmodeledComponents) < 0 || Number(link.unmodeledComponents) > 2000)) throw new Error("Invalid PCB model-availability count");
       }
       if (layerlingProject) {
+        if (["loft", "vase", "flatSpring", "ruler", "tag", "qrCode"].includes(String(definition.kind)) || definition.kind === "spring" && definition.springForm === "flat") throw new Error(`Layerling '${definition.kind}' generator parameters are not compatible; use STEP or a mesh export instead`);
         const unsupportedFields = [
           "extrudeTwist", "extrudeTopOffsetX", "extrudeTopOffsetZ",
           "textCurved", "textRadius", "textSize", "textInward", "textFlipped",
@@ -1495,6 +1541,11 @@ async function validateDocumentAndAssets(raw: unknown, files: ArchiveFiles) {
         }
       }
       const objectId = validateShapeDefinition(definition, `node '${nodeId}'`);
+      if (layerlingProject && NATIVE_LYL_KINDS.has(definition.kind as WorkplaneShape["kind"])) {
+        if (node.importedMesh || node.cadBrepAssetId || node.edgeTreatmentHistory?.length) throw new Error(`Layerling modified generator '${node.objectId}' needs unsupported retained geometry. Use its source or STEP instead.`);
+        assertNativeLylCompatible(definition as unknown as WorkplaneShape, "read");
+        Object.assign(definition, nativeLylPlacement(definition as unknown as WorkplaneShape));
+      }
       if (definition.kind === "sketchProfile" || (definition.sketchFeature as { sketchId?: unknown } | undefined)?.sketchId || (definition.constructionPlane as { kind?: string } | undefined)?.kind === "threePoint") {
         if (layerlingProject || document.formatVersion < SKF_PARAMETRIC_FORMAT_VERSION || document.minimumReaderVersion < SKF_PARAMETRIC_FORMAT_VERSION) throw new Error("Independent sketches require SKF format and reader version 5");
         if (definition.kind === "sketchProfile" && (node.importedMesh || node.cadBrepAssetId || node.groupedShapeNodeIds?.length)) throw new Error("Independent sketches cannot contain solid geometry");

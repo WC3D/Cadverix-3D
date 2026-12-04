@@ -1,6 +1,6 @@
 // Shared lazy loader for brepjs + the occt-wasm (OpenCascade) kernel. Both the
-// STEP exporter and importer call this so the 22 MB kernel loads at most once
-// per session, on first use, and stays out of the initial bundle.
+// STEP exporter and importer call this so the kernel loads at most once per
+// context, on first use, and stays out of the initial bundle.
 //
 // occt-wasm is staged into public/occt by scripts/copy-occt-wasm.mjs and loaded
 // at runtime, deliberately outside the Next bundler — the Emscripten glue self

@@ -49,7 +49,7 @@
   "dependencies": {
     "@tailwindcss/postcss": "^4.1.8",
     "@types/three": "^0.184.1",
-    "brepjs": "^18.118.0",
+    "brepjs": "19.0.5",
     "clsx": "^2.1.1",
     "electron-updater": "^6.8.9",
     "fflate": "^0.8.3",
@@ -57,8 +57,9 @@
     "manifold-3d": "^3.5.1",
     "next": "^16.4.5",
     "node-gyp": "^12.4.0",
-    "occt-wasm": "^3.6.1",
+    "occt-wasm": "5.17.1",
     "polygon-clipping": "^0.15.7",
+    "qrcode-generator": "2.0.4",
     "react": "^19.1.0",
     "react-colorful": "^5.8.0",
     "react-dom": "^19.1.0",
@@ -77,6 +78,7 @@
     "electron": "^43.4.0",
     "electron-builder": "^26.15.3",
     "js-yaml": "^4.3.2",
+    "jsqr": "1.4.0",
     "typescript": "^5.8.3",
     "vitest": "^4.1.11",
     "wrangler": "4.144.0"

@@ -4,6 +4,19 @@ import { formatMeasurementNumber, lengthDisplayUnit, millimetersToDisplay, norma
 import { canBeginShapeDrag, DEFAULT_SNAP_GRID, DEFAULT_WORKPLANE_WORKSPACE, normalizeSnapGrid, normalizeWorkspaceSettings, shapeDimensionLimit, workplaneSettingsFingerprint, workspaceHydrationRequired, workspaceHydrationSyncDecision } from "@/lib/workplaneSettings";
 
 describe("workplane settings helpers", () => {
+  it("retains enclosure defaults and normalizes untrusted numeric and enum fields", () => {
+    const workspace = normalizeWorkspaceSettings({ shapeCustomizations: {
+      screwBoss: { screwBossFastener: "selfTapping", screwBossSize: "M4", screwBossHole: 3.2, screwBossHoleDepth: 12 },
+      snapFit: { snapFitPart: "hook", snapFitClearance: -1, snapFitLeadAngle: 900, snapFitThickness: NaN },
+      rib: { ribStyle: "gusset", ribTop: "round" },
+      port: { portProfile: "hdmi", portClearance: 0.4, cornerFillet: 0.3 },
+    } });
+    expect(workspace.shapeCustomizations.screwBoss).toMatchObject({ screwBossFastener: "selfTapping", screwBossSize: "M4", screwBossHole: 3.2, screwBossHoleDepth: 12 });
+    expect(workspace.shapeCustomizations.snapFit).toEqual({ snapFitPart: "hook", snapFitClearance: 0, snapFitLeadAngle: 60 });
+    expect(workspace.shapeCustomizations.rib).toEqual({ ribStyle: "gusset", ribTop: "round" });
+    expect(workspace.shapeCustomizations.port).toMatchObject({ portProfile: "hdmi", portClearance: 0.4, cornerFillet: 0.3 });
+    expect(normalizeWorkspaceSettings({ shapeCustomizations: { rib: { ribStyle: "invalid" } } }).shapeCustomizations.rib).toBeUndefined();
+  });
   it("accepts known snap grid values and falls back for unknown values", () => {
     expect(normalizeSnapGrid("0.5 mm")).toBe("0.5 mm");
     expect(normalizeSnapGrid("Huge")).toBe(DEFAULT_SNAP_GRID);

@@ -1,5 +1,8 @@
 import { createLocalId } from "@/lib/localIds";
 import type { WorkplaneShape } from "@/types/sketchforge";
+import { pulleyFootprint, pulleyMeasures } from "@/lib/pulleySettings";
+import { practicalShapeDimensions } from "@/lib/practicalShapeSettings";
+import { printedLabelTextError } from "@/lib/printedLabelPlans";
 
 export function normalizeDegrees(value: number) {
   return ((value % 360) + 360) % 360;
@@ -65,7 +68,7 @@ export function shapeTaperDimensions(shape: WorkplaneShape) {
 }
 
 export function shapeHasTaper(shape: WorkplaneShape) {
-  if (["gear", "screw", "washer", "nut"].includes(shape.kind) || shape.kind === "cylinder" && shape.threadMode !== undefined && shape.threadMode !== "none") return false;
+  if (["gear", "screw", "washer", "nut", "pulley", "gridfinity", "hinge", "ruler", "flatSpring"].includes(shape.kind) || shape.kind === "cylinder" && shape.threadMode !== undefined && shape.threadMode !== "none") return false;
   const width = shapeWidth(shape);
   const depth = shapeDepth(shape);
   const taper = shapeTaperDimensions(shape);
@@ -84,7 +87,7 @@ export function shapeOverallFootprintDimensions(shape: WorkplaneShape) {
 }
 
 export function shapeTaperScaleAt(shape: WorkplaneShape, normalizedHeight: number, axis: "width" | "depth" = "width") {
-  if (["gear", "screw", "washer", "nut"].includes(shape.kind) || shape.kind === "cylinder" && shape.threadMode !== undefined && shape.threadMode !== "none") return 1;
+  if (["gear", "screw", "washer", "nut", "pulley"].includes(shape.kind) || shape.kind === "cylinder" && shape.threadMode !== undefined && shape.threadMode !== "none") return 1;
   const taper = shapeTaperDimensions(shape);
   const base = axis === "width" ? shapeWidth(shape) : shapeDepth(shape);
   const bottom = axis === "width" ? taper.bottomWidth : taper.bottomDepth;
@@ -206,6 +209,11 @@ export function mirroredAxisCount(shape: WorkplaneShape) {
 }
 
 export function canonicalizeShape(shape: WorkplaneShape): WorkplaneShape {
+  if (shape.kind === "rib" && shape.ribFoot && shape.ribStyle === "gusset") throw new Error("Gusset feet are not supported; use a straight rib foot or a separate base plate");
+  if (shape.kind === "tag" || shape.kind === "qrCode") {
+    const error = printedLabelTextError(shape.kind, shape.text ?? (shape.kind === "tag" ? "NAME" : "https://example.com"));
+    if (error) throw new Error(error);
+  }
   const next: WorkplaneShape = {
     ...shape,
     rotation: cleanRotationDegrees(shape.rotation ?? 0),
@@ -215,6 +223,15 @@ export function canonicalizeShape(shape: WorkplaneShape): WorkplaneShape {
     mirrorY: shape.mirrorY || undefined,
     mirrorZ: shape.mirrorZ || undefined,
   };
+  if (shape.kind === "pulley" && !shape.importedMesh) {
+    const m = pulleyMeasures(shape);
+    Object.assign(next, pulleyFootprint(shape), { teeth: m.teeth, pulleyBeltWidth: m.beltWidth });
+  }
+  if (shape.kind === "knurl" && !shape.importedMesh) {
+    next.width = Math.min(500, Math.max(1, shape.width)); next.depth = Math.min(500, Math.max(1, shape.depth));
+    next.height = Math.min(500, Math.max(0.1, shape.height)); next.size = Math.max(next.width, next.depth);
+  }
+  Object.assign(next, practicalShapeDimensions(shape));
   if (shape.groupedShapes) {
     const children = shape.groupedShapes.map(canonicalizeShape);
     next.groupedShapes = children.every((child, index) => child === shape.groupedShapes![index]) ? shape.groupedShapes : children;
@@ -313,6 +330,27 @@ export function workplaneShapesEqual(a: WorkplaneShape, b: WorkplaneShape) {
     a.screwHoleAngle === b.screwHoleAngle &&
     a.dovetailNeckWidth === b.dovetailNeckWidth &&
     a.dovetailClearance === b.dovetailClearance &&
+    a.screwBossFastener === b.screwBossFastener && a.screwBossSize === b.screwBossSize &&
+    a.screwBossHole === b.screwBossHole && a.screwBossHoleDepth === b.screwBossHoleDepth &&
+    a.snapFitPart === b.snapFitPart && a.snapFitThickness === b.snapFitThickness &&
+    a.snapFitUndercut === b.snapFitUndercut && a.snapFitClearance === b.snapFitClearance &&
+    a.snapFitLeadAngle === b.snapFitLeadAngle && a.snapFitRetainAngle === b.snapFitRetainAngle &&
+    a.snapFitFoot === b.snapFitFoot && a.ribStyle === b.ribStyle && a.ribTop === b.ribTop &&
+    a.ribFoot === b.ribFoot && a.ribThickness === b.ribThickness && a.ribFootThickness === b.ribFootThickness &&
+    a.loftBottom === b.loftBottom && a.loftTop === b.loftTop && a.loftTopWidth === b.loftTopWidth && a.loftTopDepth === b.loftTopDepth &&
+    a.vaseNeckRatio === b.vaseNeckRatio && a.vaseWall === b.vaseWall && a.vaseBase === b.vaseBase &&
+    a.tagIcon === b.tagIcon &&
+    a.gridfinityCompartmentsX === b.gridfinityCompartmentsX && a.gridfinityCompartmentsZ === b.gridfinityCompartmentsZ &&
+    a.hingeScrewHoles === b.hingeScrewHoles && a.hingeScrewDiameter === b.hingeScrewDiameter &&
+    a.hirthSteepFlank === b.hirthSteepFlank && a.hirthReverse === b.hirthReverse &&
+    a.portProfile === b.portProfile && a.portClearance === b.portClearance &&
+    a.pulleyBeltWidth === b.pulleyBeltWidth && a.pulleyFlange === b.pulleyFlange && a.pulleyFlangeRise === b.pulleyFlangeRise &&
+    a.pulleyHubHeight === b.pulleyHubHeight && a.pulleyHubDiameter === b.pulleyHubDiameter &&
+    a.knurlPattern === b.knurlPattern && a.knurlCount === b.knurlCount && a.knurlDepth === b.knurlDepth &&
+    a.knurlAngle === b.knurlAngle && a.knurlChamfer === b.knurlChamfer &&
+    a.curvedConeTop === b.curvedConeTop && a.curvedConeBend === b.curvedConeBend &&
+    a.gridfinityType === b.gridfinityType && a.gridfinityLip === b.gridfinityLip && a.gridfinityMagnets === b.gridfinityMagnets && a.gridfinityWallThickness === b.gridfinityWallThickness &&
+    a.hingeKnuckles === b.hingeKnuckles && a.hingePinDiameter === b.hingePinDiameter && a.hingeLeafThickness === b.hingeLeafThickness && a.hingeClearance === b.hingeClearance &&
     a.springTurns === b.springTurns &&
     a.springWire === b.springWire &&
     a.springQuality === b.springQuality &&

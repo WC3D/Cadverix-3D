@@ -5,6 +5,13 @@ const worker = () => ({ terminate: vi.fn(), postMessage: vi.fn(), onmessage: nul
 afterEach(() => vi.useRealTimers());
 
 describe("modifier worker lifecycle", () => {
+  it("labels inspection cancellation without changing existing modifier defaults", async () => {
+    const w = worker(), controller = new AbortController();
+    const result = modifierWorkerRequest(w, {}, controller.signal, "Clearance check");
+    controller.abort();
+    await expect(result).rejects.toThrow("Clearance check cancelled");
+    expect(w.terminate).toHaveBeenCalledOnce();
+  });
   it("terminates after a successful response", async () => {
     const w = worker(), controller = new AbortController();
     const result = modifierWorkerRequest(w, { type: "test" }, controller.signal);

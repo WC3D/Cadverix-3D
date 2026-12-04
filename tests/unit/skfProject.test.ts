@@ -6,6 +6,7 @@ import { placementWorkplaneFromSurface } from "@/lib/placementWorkplane";
 import { projectAssetFromBytes } from "@/lib/projectAssets";
 import * as projectAssets from "@/lib/projectAssets";
 import { canonicalizeShape } from "@/lib/workplaneShapes";
+import { makeShapeFromAsset, toolbarShapeAssets } from "@/lib/shapeCatalog";
 import { principalPlanePose } from "@/lib/constructionPlanes";
 import { BASE_SKETCH_PLANE_ID, createSketchDocument } from "@/lib/parametricSketches";
 import { rectangleSketchGeometry } from "@/lib/sketchRectangles";
@@ -86,6 +87,24 @@ function mutateProject(bytes: Uint8Array, mutate: (document: SkfProjectDocumentV
 }
 
 describe("SketchForge .skf project packages", () => {
+  it("round-trips editable enclosure generators, settings, and undo history", async () => {
+    const shapes = (["screwBoss", "snapFit", "rib", "port"] as const).map((kind) => makeShapeFromAsset(toolbarShapeAssets.find((asset) => asset.kind === kind)!));
+    const edited = shapes.map((shape) => ({ ...shape, ...(shape.kind === "screwBoss" ? { screwBossHole: 4.2, screwBossHoleDepth: 7 } : shape.kind === "snapFit" ? { snapFitRetainAngle: 60 } : shape.kind === "rib" ? { ribStyle: "gusset" as const } : { portProfile: "hdmi" as const, portClearance: 0.2 }) }));
+    const history = [editorHistoryEntry(shapes, []), editorHistoryEntry(edited, [])];
+    const bytes = await exportSkfProject(input(edited, { history, historyIndex: 1 }));
+    const restored = await importSkfProject(bytes);
+    // JSON packages intentionally omit undefined optional properties.
+    expect(restored.shapes).toMatchObject(JSON.parse(JSON.stringify(edited)));
+    expect(restored.history[0].shapes).toMatchObject(JSON.parse(JSON.stringify(shapes)));
+    expect(restored.history[1].shapes).toMatchObject(JSON.parse(JSON.stringify(edited)));
+    const lyl = await importSkfProject(await exportLylProject(input(edited)));
+    expect(lyl.shapes).toMatchObject(JSON.parse(JSON.stringify(edited)));
+  });
+  it.each([["snapFitClearance", -1], ["snapFitLeadAngle", 900], ["ribStyle", "invalid"], ["screwBossSize", "<script>"], ["portProfile", {}]])("rejects invalid enclosure field %s in project packages", async (field, value) => {
+    const bytes = await exportSkfProject(input([shape("snapFit")]));
+    const malformed = mutateProject(bytes, (document) => { document.states[0].nodes[0].definition[field as string] = value; });
+    await expect(importSkfProject(malformed)).rejects.toThrow(String(field));
+  });
   it("round-trips independent sketches and their editable history using reader version 5", async () => {
     const geometry = rectangleSketchGeometry({ minX: -10, maxX: 10, minZ: -5, maxZ: 5 });
     const sketch = createSketchDocument(geometry, BASE_SKETCH_PLANE_ID, principalPlanePose("xz"));

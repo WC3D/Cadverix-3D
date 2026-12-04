@@ -680,6 +680,7 @@ Choose **LYL** in the Export dialog to create a Layerling format-2 package. Draw
 ## History
 
 - 30, 50, 100, Unlimited, or a custom limit up to 5000 actions.
+- There is no 64 MB undo-history cap, including in local installations. The default is 100 actions; choose Unlimited in Workspace settings → History to retain up to 5,000 entries, subject to available memory and storage. SKF/LYL export safety limits are separate.
 - Lowering the limit permanently removes older history states from the current project.
 
 ## Dashboard Export Settings

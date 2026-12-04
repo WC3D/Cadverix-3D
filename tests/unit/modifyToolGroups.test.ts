@@ -9,7 +9,7 @@ describe("grouped Modify tools", () => {
     expect(new Set(tools).size).toBe(tools.length);
     expect([...tools].sort()).toEqual([
       "Align", "Mirror", "3D pattern / array", "Face tools / rotation pivot", "Face hole pattern", "Shell / hollow",
-      "Modeling tools", "Snap to grid", "Chamfer", "Fillet", ...NEW_MODIFIERS.map((kind) => MODIFIER_LABELS[kind]),
+      "Modeling tools", "Snap to grid", "Chamfer", "Fillet", "Check clearance", ...NEW_MODIFIERS.map((kind) => MODIFIER_LABELS[kind]),
     ].sort());
   });
 });

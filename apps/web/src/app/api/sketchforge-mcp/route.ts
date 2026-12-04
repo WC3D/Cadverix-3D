@@ -20,11 +20,25 @@ function isLocalRequest(request: Request) {
     return false;
   }
 
+  // Next may normalize request.url to localhost even when the browser uses 127.0.0.1.
+  let requestOrigin = requestUrl.origin;
+  const host = request.headers.get("host");
+  if (host) {
+    try {
+      const browserUrl = new URL(`${requestUrl.protocol}//${host}`);
+      if (!LOCAL_HOSTS.has(browserUrl.hostname) || browserUrl.port !== requestUrl.port
+        || browserUrl.username || browserUrl.password || browserUrl.pathname !== "/" || browserUrl.search || browserUrl.hash) return false;
+      requestOrigin = browserUrl.origin;
+    } catch {
+      return false;
+    }
+  }
+
   const origin = request.headers.get("origin");
   if (origin) {
     try {
       const originUrl = new URL(origin);
-      if (originUrl.origin !== requestUrl.origin || !LOCAL_HOSTS.has(originUrl.hostname)) {
+      if (originUrl.origin !== requestOrigin || !LOCAL_HOSTS.has(originUrl.hostname)) {
         return false;
       }
     } catch {

@@ -4,6 +4,8 @@ import { loadBrepWithOcct, type Brep, type BrepSolid } from "@/lib/brepKernel";
 import { cadBrepTransformForShape, cadTransformToMatrix } from "@/lib/cadBakeMetadata";
 import { normalizeBoreDiameter, normalizeThreadDepth, normalizeThreadHandedness, normalizeThreadPitch, normalizeThreadQuality } from "@/lib/fastenerGeometry";
 import * as THREE from "three";
+import type { Shape3D } from "brepjs";
+import { buildNativeStepShape, NATIVE_STEP_KINDS } from "@/lib/nativeStepShapes";
 
 export type SkippedShape = {
   name: string;
@@ -17,14 +19,13 @@ export type StepExportResult = {
   skipped: SkippedShape[];
 };
 
-// Only primitives that OCCT can represent as exact analytic surfaces under a
-// rigid placement are mapped to B-Rep. Everything else (swept/tessellated/text
-// shapes) is reported as skipped rather than faceted into a low-fidelity STEP.
+// Only verified native CAD builders are mapped to B-Rep; unsupported generators
+// are reported as skipped rather than faceted into a low-fidelity STEP.
 //
 // Cones are exact: the multi-solid STEP writer that used to drop a cone's lateral
 // CONICAL_SURFACE was fixed upstream in occt-wasm 3.6.1 (verified end-to-end —
 // cone keeps its full surface and volume in a multi-solid assembly).
-const EXACT_KINDS: ReadonlySet<WorkplaneShape["kind"]> = new Set(["box", "cylinder", "sphere", "cone", "screw", "washer", "nut"]);
+const EXACT_KINDS: ReadonlySet<WorkplaneShape["kind"]> = new Set(["box", "cylinder", "sphere", "cone", "screw", "washer", "nut", ...NATIVE_STEP_KINDS]);
 const SIZE_EPS = 0.0005;
 
 function unsupportedReason(): string {
@@ -79,7 +80,7 @@ function makeExternalThread(brep: Brep, diameter: number, height: number, shape:
   return resultSolid(brep.fuse(core, ridge.solid), "thread fusion failed");
 }
 
-function cutInternalThread(brep: Brep, host: BrepSolid, diameter: number, height: number, shape: WorkplaneShape): BuildOutcome {
+function cutInternalThread(brep: Brep, host: Shape3D, diameter: number, height: number, shape: WorkplaneShape): BuildOutcome {
   const pitch = normalizeThreadPitch(shape.threadPitch, diameter);
   const depth = normalizeThreadDepth(shape.threadDepth, diameter, pitch);
   const ridge = makeThreadRidge(brep, diameter, height, shape, true);
@@ -99,7 +100,7 @@ export function shapeYawDegrees(shape: WorkplaneShape): number {
   return round && circular ? 0 : shape.rotation;
 }
 
-type BuildOutcome = { solid: BrepSolid } | { skip: string };
+type BuildOutcome = { solid: Shape3D } | { skip: string };
 
 // Builds the shape in SketchForge's Y-up world frame (Y is the vertical/height
 // axis). The caller converts the whole assembly to CAD Z-up afterwards.
@@ -111,7 +112,7 @@ function buildExactSolid(brep: Brep, shape: WorkplaneShape): BuildOutcome {
     return { skip: "degenerate dimensions" };
   }
 
-  let solid: BrepSolid;
+  let solid: Shape3D;
   switch (shape.kind) {
     case "box": {
       // brep.box maps args to (X, Y, Z); in the Y-up frame that is (width, height, depth).
@@ -189,12 +190,20 @@ function buildExactSolid(brep: Brep, shape: WorkplaneShape): BuildOutcome {
       break;
     }
     default:
-      return { skip: "no exact B-Rep mapping" };
+      if (!NATIVE_STEP_KINDS.has(shape.kind)) return { skip: "no exact B-Rep mapping" };
+      try {
+        solid = brep.translate(buildNativeStepShape(brep, { ...shape, width, depth, height }), [0, -height / 2, 0]);
+      } catch (error) {
+        return { skip: error instanceof Error ? error.message : "Native CAD construction failed" };
+      }
   }
 
   if (["screw", "nut", "washer"].includes(shape.kind) || shape.kind === "cylinder" && shape.threadMode !== undefined && shape.threadMode !== "none") {
     solid = brep.translate(solid, [0, -height / 2, 0]);
   }
+  if (shape.mirrorX) solid = brep.mirror(solid, { normal: [1, 0, 0] });
+  if (shape.mirrorY) solid = brep.mirror(solid, { normal: [0, 1, 0] });
+  if (shape.mirrorZ) solid = brep.mirror(solid, { normal: [0, 0, 1] });
 
   const rotZ = shape.rotationZ ?? 0;
   const rotY = shapeYawDegrees(shape);
@@ -210,7 +219,7 @@ function buildExactSolid(brep: Brep, shape: WorkplaneShape): BuildOutcome {
 
 // +90° about world X maps SketchForge +Y (up) to CAD +Z (up) so the file opens
 // upright in FreeCAD/SolidWorks instead of lying on its side.
-function toCadZUp(brep: Brep, solid: BrepSolid): BrepSolid {
+function toCadZUp(brep: Brep, solid: Shape3D): Shape3D {
   return brep.rotate(solid, 90, { axis: [1, 0, 0] });
 }
 
@@ -343,7 +352,7 @@ export async function exportShapesToStep(shapes: WorkplaneShape[]): Promise<Step
   const brep = await loadBrepWithOcct();
 
   const skipped: SkippedShape[] = [];
-  const holes: { box: Aabb; solid: BrepSolid }[] = [];
+  const holes: { box: Aabb; solid: Shape3D }[] = [];
   for (const shape of shapes.filter((s) => s.hole)) {
     if (!hasExactPrimitiveMapping(shape)) {
       skipped.push(describe(shape, `hole ${unsupportedReason()}; cut omitted`));
@@ -360,7 +369,7 @@ export async function exportShapesToStep(shapes: WorkplaneShape[]): Promise<Step
   const isImportedBody = (shape: WorkplaneShape) => shape.kind === "mesh" && Boolean(shape.importedMesh?.brepStep);
   const isStoredCadBody = (shape: WorkplaneShape) => Boolean(shape.cadBrep);
 
-  const parts: { shape: BrepSolid; name: string; color: string }[] = [];
+  const parts: { shape: Shape3D; name: string; color: string }[] = [];
   for (const shape of shapes.filter((s) => !s.hole)) {
     let built: BuildOutcome;
     if (isStoredCadBody(shape)) {
@@ -395,7 +404,8 @@ export async function exportShapesToStep(shapes: WorkplaneShape[]): Promise<Step
   }
 
   if (parts.length === 0) {
-    throw new Error("No supported primitive or exact CAD body to export as B-Rep STEP");
+    const reasons = skipped.map((item) => `${item.name}: ${item.reason}`).join("; ");
+    throw new Error(`No supported primitive or exact CAD body to export as B-Rep STEP${reasons ? `. ${reasons}` : ""}`);
   }
 
   const result = brep.exportAssemblySTEP(parts, { unit: "MM" });
