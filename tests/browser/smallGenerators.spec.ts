@@ -26,6 +26,8 @@ async function stored(page: Page, field: string) {
   return state.nodes.find((n: { nodeId: string }) => n.nodeId === state.rootNodeIds[0])?.definition[field];
 }
 const cases = [
+  { name: "Skådis hook", field: "Slot Clearance", stored: "skadisClearance", value: 0.4 },
+  { name: "Latch", field: "Grip", stored: "latchGrip", value: 0.6 },
   { name: "Hirth Joint", field: "Steep Flank", stored: "hirthSteepFlank", value: 80, setup: { label: "Tooth Style", value: "Ratchet" } },
   { name: "Rib / gusset", field: "Foot Thickness", stored: "ribFootThickness", value: 1.2, setup: { label: "Rib Foot", value: "On" } },
   { name: "Gridfinity", field: "Compartments Across", stored: "gridfinityCompartmentsX", value: 3 },

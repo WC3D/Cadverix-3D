@@ -21,7 +21,8 @@ import {
 } from "@/lib/placementWorkplane";
 import { attachProjectAsset, dedupeProjectAssets, MAX_PROJECT_ASSET_BYTES, projectAssetFromBytes, sourceFormatForFileName } from "@/lib/projectAssets";
 import { hydrateProjectShapeState, reconcileLoadedProjectShapeCacheEntry, type ImportedMeshResource } from "@/lib/projectShapePersistence";
-import { exportSkfProject, importSkfProject, SKF_CREATED_WITH_VERSION } from "@/lib/skfProject";
+import { exportSkfProject, importSkfProject, LylMeshFallbackAvailable, SKF_CREATED_WITH_VERSION } from "@/lib/skfProject";
+import { LylImportConfirmation } from "@/components/LylImportConfirmation";
 import { importExtensionSupported } from "@/lib/importExtensions";
 import { editableProjectFileName } from "@/lib/projectFileTypes";
 import { DEFAULT_SNAP_GRID, DEFAULT_WORKPLANE_WORKSPACE, normalizeSnapGrid, normalizeWorkspaceSettings, workplaneSettingsFingerprint } from "@/lib/workplaneSettings";
@@ -594,6 +595,7 @@ export default function Home() {
   const [downloadFolder, setDownloadFolder] = useState("");
   const [showProjectNameInToolbar, setShowProjectNameInToolbar] = useState(true);
   const [dashboardNotice, setDashboardNotice] = useState("");
+  const [pendingLylImport, setPendingLylImport] = useState<{ file: File; sharedProject?: SharedProject; reason: string } | null>(null);
   const [projectSaveErrors, setProjectSaveErrors] = useState<Record<string, string>>({});
   const [sharedProjects, setSharedProjects] = useState<SharedProject[]>([]);
   const [storageManagerOpen, setStorageManagerOpen] = useState(false);
@@ -1050,10 +1052,10 @@ export default function Home() {
     openEditor(project.id, { allowMissingFromStorage: true, challengeTutorial });
   };
 
-  const openSkfProjectFromFile = useCallback(async (file: File, sharedProject?: SharedProject) => {
+  const openSkfProjectFromFile = useCallback(async (file: File, sharedProject?: SharedProject, allowLylMeshFallback = false) => {
     setDashboardNotice(`Validating ${file.name} before opening it as a new project`);
     try {
-      const restored = await importSkfProject(await file.arrayBuffer());
+      const restored = await importSkfProject(await file.arrayBuffer(), { allowLylMeshFallback });
       const now = Date.now();
       const project: DashboardProject = {
         ...newProject(restored.projectName, projects.length, restored.shapes.length),
@@ -1071,10 +1073,11 @@ export default function Home() {
       await saveProjectShapes(project.id, entry, projectShapeSaveContext(project));
       setProjectShapesById((current) => ({ ...current, [project.id]: entry }));
       setProjects((current) => [project, ...current]);
-      setDashboardNotice(sharedProject ? `Opened shared project ${sharedProject.name}; edits autosave locally until you save back to shared` : `Opened ${file.name} as a new editable local project`);
+      setDashboardNotice(restored.importWarnings?.length ? `Opened ${file.name}. ${restored.importWarnings.join(" ")}` : sharedProject ? `Opened shared project ${sharedProject.name}; edits autosave locally until you save back to shared` : `Opened ${file.name} as a new editable local project`);
       openEditor(project.id, { allowMissingFromStorage: true });
       return { ok: true, message: sharedProject ? `Opened shared project ${sharedProject.name}` : `Opened ${file.name} as a new editable local project` };
     } catch (error) {
+      if (error instanceof LylMeshFallbackAvailable && !allowLylMeshFallback) setPendingLylImport({ file, sharedProject, reason: error.message });
       const message = error instanceof Error ? error.message : "Could not open Cadverix 3D project";
       setDashboardNotice(message);
       return { ok: false, message };
@@ -1327,6 +1330,14 @@ export default function Home() {
           event.currentTarget.value = "";
         }}
       />
+      {pendingLylImport ? <LylImportConfirmation reason={pendingLylImport.reason}
+        onCancel={() => { setPendingLylImport(null); setDashboardNotice("LYL import cancelled; no project was created"); }}
+        onConfirm={() => {
+          const pending = pendingLylImport;
+          setPendingLylImport(null);
+          void openSkfProjectFromFile(pending.file, pending.sharedProject, true);
+        }}
+      /> : null}
       {view === "dashboard" ? <button className="storage-launch" type="button" onClick={() => setStorageManagerOpen(true)}>Storage & backups</button> : null}
       {storageManagerOpen ? <ProjectStorageManager projects={projects} onClose={() => setStorageManagerOpen(false)} onRestore={openSkfProjectFromFile} onOpenShared={openSharedProject} onRecover={async () => {
         const result = await recoverProjectCards(new Set(projects.map((project) => project.id)));
@@ -1577,6 +1588,7 @@ function Dashboard({
   const [updateStatus, setUpdateStatus] = useState<AppUpdateStatus | null>(null);
   const [desktopAppVersion, setDesktopAppVersion] = useState<string | null>(null);
   const [desktopUpdaterConnected, setDesktopUpdaterConnected] = useState(false);
+  const [desktopManualDownload, setDesktopManualDownload] = useState(false);
   const [updateChecking, setUpdateChecking] = useState(false);
   const [updatePromptOpen, setUpdatePromptOpen] = useState(false);
   const [updateKey, setUpdateKey] = useState("");
@@ -1645,6 +1657,7 @@ function Dashboard({
         setDesktopUpdaterConnected(true);
         const result = await desktop.checkForUpdates();
         setDesktopAppVersion(result.currentVersion);
+        setDesktopManualDownload(Boolean(result.manualDownload));
         if (result.error) throw new Error(result.error);
         const payload: AppUpdateStatus = {
           currentVersion: result.currentVersion,
@@ -1657,7 +1670,9 @@ function Dashboard({
           updateMode: "desktop",
         };
         setUpdateStatus(payload);
-        if (result.updateAvailable && result.latestVersion) {
+        if (result.manualDownload) {
+          setUpdateMessage("macOS updates are installed manually. Download the latest version from GitHub and replace the app in Applications.");
+        } else if (result.updateAvailable && result.latestVersion) {
           setUpdateMessage(
             result.downloaded
               ? `Cadverix 3D ${result.latestVersion} is ready to install.`
@@ -1705,15 +1720,19 @@ function Dashboard({
   };
 
   const requestUpdate = async () => {
-    if (!updateStatus?.updateAvailable) return;
+    if (!desktopManualDownload && !updateStatus?.updateAvailable) return;
 
     const desktop = window.cadverixDesktop ?? window.sketchforgeDesktop;
     if (desktop) {
       setUpdateStarting(true);
-      setUpdateMessage(`Downloading Cadverix 3D ${updateStatus.latestVersion ?? "update"}…`);
+      setUpdateMessage(desktopManualDownload ? "Opening downloads…" : `Downloading Cadverix 3D ${updateStatus?.latestVersion ?? "update"}…`);
       try {
         const result = await desktop.installUpdate();
         if (result.error) throw new Error(result.error);
+        if (result.manualDownload) {
+          setUpdateMessage("Download the macOS installer for your Mac from GitHub. Quit Cadverix 3D, then replace the app in Applications.");
+          return;
+        }
         if (!result.updateAvailable) {
           setUpdateStatus({
             currentVersion: result.currentVersion,
@@ -1737,6 +1756,7 @@ function Dashboard({
       return;
     }
 
+    if (!updateStatus?.updateAvailable) return;
     if (!updateStatus.installationReady) {
       window.open(updateStatus.updateUrl, "_blank", "noopener,noreferrer");
       dismissUpdate();
@@ -2183,10 +2203,14 @@ function Dashboard({
           <section className="dashboard-update-settings" aria-label="Software updates">
             <div>
               <strong>Software updates</strong>
-              <span>Updates are checked automatically but are never installed without your approval.</span>
+               <span>{desktopManualDownload ? "macOS updates are downloaded and installed manually." : "Updates are checked automatically but are never installed without your approval."}</span>
             </div>
             {staticExportBuild ? (
               <span className="dashboard-update-status">Managed by the website owner</span>
+            ) : desktopManualDownload ? (
+              <button className="dashboard-update-available" type="button" onClick={() => void requestUpdate()} disabled={updateStarting}>
+                {updateStarting ? "Opening downloads…" : "Download latest version"}
+              </button>
             ) : updateStatus?.checkError ? (
               <span className="dashboard-update-status error">{updateStatus.checkError}</span>
             ) : desktopUpdaterConnected && updateStatus?.updateAvailable && updateStatus.latestVersion ? (
@@ -2213,7 +2237,7 @@ function Dashboard({
             ) : updateStatus ? (
               <span className="dashboard-update-status ready">Up to date</span>
             ) : null}
-            {!staticExportBuild ? (
+            {!staticExportBuild && !desktopManualDownload ? (
               <button className="dashboard-check-update" type="button" onClick={() => void checkForUpdates(true, true)} disabled={updateChecking}>
                 <RefreshCw size={15} className={updateChecking ? "spin" : ""} />
                 <span>{updateChecking ? "Checking…" : "Check for updates"}</span>

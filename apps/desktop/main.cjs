@@ -188,6 +188,10 @@ async function downloadAndInstallDesktopUpdate() {
 
   lastUpdateCheckError = "";
   try {
+    if (process.platform === "darwin") {
+      await shell.openExternal("https://github.com/WC3D/Cadverix-3D/releases/latest");
+      return desktopUpdatePayload(null);
+    }
     let result = lastUpdateCheckResult;
     if (!result?.isUpdateAvailable) {
       result = await autoUpdater.checkForUpdates();
@@ -214,6 +218,7 @@ function desktopUpdatePayload(result = lastUpdateCheckResult, errorMessage = las
     latestVersion: result?.updateInfo?.version || null,
     updateAvailable: Boolean(result?.isUpdateAvailable),
     downloaded: downloadedUpdateReady,
+    manualDownload: process.platform === "darwin",
     checkedAt: new Date().toISOString(),
     error: errorMessage || undefined,
   };
@@ -229,6 +234,9 @@ async function checkForDesktopUpdates(manual = false) {
       });
     }
     return desktopUpdatePayload(null);
+  }
+  if (process.platform === "darwin") {
+    return manual ? downloadAndInstallDesktopUpdate() : desktopUpdatePayload(null);
   }
   if (downloadedUpdateReady) {
     return desktopUpdatePayload();
@@ -267,7 +275,7 @@ function setupDesktopIpc() {
 }
 
 function setupDesktopUpdater() {
-  if (updaterConfigured || !app.isPackaged) return;
+  if (updaterConfigured || !app.isPackaged || process.platform === "darwin") return;
   updaterConfigured = true;
 
   autoUpdater.autoDownload = false;
@@ -328,7 +336,7 @@ function createTray() {
       click: showMainWindow,
     },
     {
-      label: "Check for Updates",
+      label: process.platform === "darwin" ? "Download Latest Version…" : "Check for Updates",
       click: () => void checkForDesktopUpdates(true),
     },
     { type: "separator" },

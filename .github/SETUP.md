@@ -42,6 +42,8 @@ The workflow builds these packages:
 - macOS arm64 DMG and ZIP
 
 The macOS ZIP files and merged `latest-mac.yml` file are required by `electron-updater`.
+The macOS app currently offers manual downloads from the latest GitHub release instead
+of automatic updates, so unsigned releases do not require that manifest.
 
 ## macOS signing and notarization
 

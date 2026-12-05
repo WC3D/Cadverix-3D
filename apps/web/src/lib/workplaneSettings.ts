@@ -46,7 +46,7 @@ const customizableShapeKinds: ShapeKind[] = [
   "box", "cylinder", "sphere", "sketch", "scribble", "cone", "pyramid", "roof", "text", "roundRoof",
   "halfSphere", "torus", "tube", "gear", "screw", "washer", "nut", "ring", "wedge", "polygon", "icosahedron", "mesh",
   "roundedBox", "ellipse", "slot", "star", "heart", "crescent", "teardrop", "counterbore", "countersink", "dovetail", "spring", "honeycomb", "doubleCountersink", "finishingWasher", "flatSpring", "ruler",
-  "bentTube", "screwBoss", "snapFit", "rib", "port", "pulley", "hirth", "knurl", "curvedCone", "paraboloid", "gridfinity", "hinge", "loft", "vase", "tag", "qrCode",
+  "bentTube", "screwBoss", "snapFit", "rib", "port", "pulley", "hirth", "knurl", "curvedCone", "paraboloid", "gridfinity", "hinge", "skadis", "latch", "loft", "vase", "tag", "qrCode",
 ];
 
 function numberOrDefault(value: unknown, fallback: number) {
@@ -144,7 +144,7 @@ export function normalizeShapeCustomizations(value: unknown, fallback: ShapeCust
         if (kind === "hirth") entry.toothSize = optionalShapeNumber(source.toothSize, fallbackEntry?.toothSize, 0, MAX_CUSTOM_SHAPE_DIMENSION);
       }
     }
-    if (["screwBoss", "snapFit", "rib", "port"].includes(kind)) {
+    if (["screwBoss", "snapFit", "rib", "port", "skadis", "latch"].includes(kind)) {
       if (typeof source.ribFoot === "boolean") entry.ribFoot = source.ribFoot;
       else entry.ribFoot = fallbackEntry?.ribFoot;
       for (const [key, [min, max]] of Object.entries(ENCLOSURE_NUMERIC_LIMITS)) {

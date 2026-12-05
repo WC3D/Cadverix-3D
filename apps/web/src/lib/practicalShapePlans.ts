@@ -4,10 +4,11 @@ import * as THREE from "three";
 import type { WorkplaneShape } from "@/types/sketchforge";
 import { gridfinitySettings, hingeSettings } from "@/lib/practicalShapeSettings";
 import { printedLabelPlan } from "@/lib/printedLabelPlans";
+import { mountingShapePlan } from "@/lib/mountingGenerators";
 
 export type ProfilePiece = { kind: "profile"; width: number; depth: number; radius: number; x: number; z: number; levels: [number, number][] };
 export type RoundPiece = { kind: "round"; radius: number; length: number; bore?: number; axis: "x" | "y"; center: [number, number, number] };
-export type PlanarPiece = { kind: "planar"; path: THREE.Shape; scale: number; height: number; at: [number, number, number] };
+export type PlanarPiece = { kind: "planar"; axis?: "x"; path: THREE.Shape; scale: number; height: number; at: [number, number, number] };
 export type PracticalPiece = ProfilePiece | RoundPiece | PlanarPiece;
 export type PracticalBody = { add: PracticalPiece[]; cut: PracticalPiece[]; after?: PracticalPiece[] };
 
@@ -27,6 +28,7 @@ export function piecePath(p: ProfilePiece, inset: number) {
 const profile = (width: number, depth: number, radius: number, levels: [number, number][], x = 0, z = 0): ProfilePiece => ({ kind: "profile", width, depth, radius, levels, x, z });
 
 export function practicalShapePlan(shape: WorkplaneShape): PracticalBody[] {
+  if (shape.kind === "skadis" || shape.kind === "latch") return mountingShapePlan(shape);
   if (shape.kind === "tag" || shape.kind === "qrCode") return printedLabelPlan(shape);
   if (shape.kind === "ruler") {
     const length = Math.round(Math.min(200, Math.max(10, shape.width))), depth = Math.max(8, shape.depth), height = Math.max(1, shape.height);

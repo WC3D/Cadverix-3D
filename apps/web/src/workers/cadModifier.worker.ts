@@ -254,37 +254,49 @@ function reconstructSolid(cad: OcctKernel, part: CadModifierMeshPart) {
     }
   }
   const imported = cad.importStl(meshPartToAsciiStl(part));
-  let shape = cad.fixShape(imported);
-  if (cad.isSolid(shape)) {
-    try {
-      shape = cad.healSolid(shape, 1e-4);
-      shape = cad.fixFaceOrientations(shape);
-      shape = cad.removeDegenerateEdges(shape);
-      shape = cad.unifySameDomain(shape);
-    } catch (error) {
-      rethrowCadModifierMemoryFault(error);
-      // Fall through to face sewing when the imported solid cannot be healed directly.
+  const made = new Set<ShapeHandle>([imported]);
+  const track = (shape: ShapeHandle) => { made.add(shape); return shape; };
+  let kept: ShapeHandle | null = null;
+  let memoryFault = false;
+  try {
+    let shape = track(cad.fixShape(imported));
+    if (cad.isSolid(shape)) {
+      try {
+        shape = track(cad.healSolid(shape, 1e-4));
+        shape = track(cad.fixFaceOrientations(shape));
+        shape = track(cad.removeDegenerateEdges(shape));
+        shape = track(cad.unifySameDomain(shape));
+      } catch (error) {
+        rethrowCadModifierMemoryFault(error);
+        // Fall through to face sewing when the imported solid cannot be healed directly.
+      }
+      if (cad.isSolid(shape) && cadShapeIsValid(cad, shape)) return kept = shape;
     }
-    if (cad.isSolid(shape) && cadShapeIsValid(cad, shape)) return shape;
-  }
 
-  const faces = cad.getSubShapes(imported, "face");
-  if (faces.length === 0) throw new Error("The selected object has no closed faces");
-  for (const tolerance of [1e-5, 1e-4, 1e-3, 1e-2]) {
-    try {
-      let candidate = cad.sewAndSolidify(faces, tolerance);
-      candidate = cad.fixShape(candidate);
-      if (cad.isSolid(candidate)) candidate = cad.healSolid(candidate, tolerance);
-      candidate = cad.fixFaceOrientations(candidate);
-      candidate = cad.removeDegenerateEdges(candidate);
-      candidate = cad.unifySameDomain(candidate);
-      if (cad.isSolid(candidate) && cadShapeIsValid(cad, candidate)) return candidate;
-    } catch (error) {
-      rethrowCadModifierMemoryFault(error);
-      // Try the next tolerance. Curved tessellations can need looser vertex sewing.
+    const faces = cad.getSubShapes(imported, "face");
+    faces.forEach(track);
+    if (faces.length === 0) throw new Error("The selected object has no closed faces");
+    for (const tolerance of [1e-5, 1e-4, 1e-3, 1e-2]) {
+      try {
+        let candidate = track(cad.sewAndSolidify(faces, tolerance));
+        candidate = track(cad.fixShape(candidate));
+        if (cad.isSolid(candidate)) candidate = track(cad.healSolid(candidate, tolerance));
+        candidate = track(cad.fixFaceOrientations(candidate));
+        candidate = track(cad.removeDegenerateEdges(candidate));
+        candidate = track(cad.unifySameDomain(candidate));
+        if (cad.isSolid(candidate) && cadShapeIsValid(cad, candidate)) return kept = candidate;
+      } catch (error) {
+        rethrowCadModifierMemoryFault(error);
+        // Try the next tolerance. Curved tessellations can need looser vertex sewing.
+      }
     }
+    throw new Error("The selected mesh is open or non-manifold. Repair it before adding edge treatments.");
+  } catch (error) {
+    memoryFault = isCadModifierWasmMemoryFault(error instanceof Error ? error.message : String(error), error instanceof Error ? error.name : "");
+    throw error;
+  } finally {
+    if (!memoryFault) releaseHandles(cad, [...made].filter((shape) => shape !== kept));
   }
-  throw new Error("The selected mesh is open or non-manifold. Repair it before adding edge treatments.");
 }
 
 function reconstructParts(cad: OcctKernel, parts: CadModifierMeshPart[]) {
@@ -595,7 +607,15 @@ function isMissingValidatorFault(message: string) {
   return /isValid/i.test(message) && /null|not a function|undefined/i.test(message);
 }
 
-self.onmessage = async (event: MessageEvent<CadModifierWorkerRequest>) => {
+// Adapted from henmedia/layerling, 85c330ad0642 (AGPL-3.0): kernel awaits must not interleave sessions.
+let requestChain: Promise<void> = Promise.resolve();
+self.onmessage = (event: MessageEvent<CadModifierWorkerRequest>) => {
+  const next = requestChain.then(() => handleMessage(event));
+  requestChain = next.catch(() => undefined);
+  return next;
+};
+
+async function handleMessage(event: MessageEvent<CadModifierWorkerRequest>) {
   const request = event.data;
   let cad: OcctKernel | null = null;
   let phase = "initializing kernel";
@@ -723,6 +743,7 @@ self.onmessage = async (event: MessageEvent<CadModifierWorkerRequest>) => {
     let built: CadComponentResult | null = null;
     let resetKernelAfterPreview = false;
     let memoryFault = false;
+    const mark = activeCad.checkpoint();
     try {
       phase = "building edge preview";
       const fitSelection = (entries: Array<{ id: number; edge: ShapeHandle; owner: number }>) => fitCadModifierAmount(
@@ -806,9 +827,10 @@ self.onmessage = async (event: MessageEvent<CadModifierWorkerRequest>) => {
       memoryFault = isCadModifierWasmMemoryFault(error instanceof Error ? error.message : String(error), error instanceof Error ? error.name : "");
       throw error;
     } finally {
-      if (built && !memoryFault && !resetKernelAfterPreview) {
+      if (!memoryFault && !resetKernelAfterPreview) {
         phase = "releasing preview geometry";
-        releaseCadComponentResult(activeCad, built);
+        // Includes intermediates from failed size/order attempts; prepared handles precede the mark.
+        activeCad.releaseSince(mark);
       }
       if (resetKernelAfterPreview) {
         releaseSession(activeCad, false);
@@ -846,9 +868,9 @@ self.onmessage = async (event: MessageEvent<CadModifierWorkerRequest>) => {
     const message = request.type === "preview" && isCadEdgeOperationFailure(error)
       ? `The selected edges cannot be ${request.kind === "fillet" ? "filleted" : "chamfered"} together, even after fitting a smaller size. Select fewer connected edges or simplify tight corners.`
       : rawMessage || "The CAD kernel could not complete this edge treatment";
-    if (request.type === "prepare" && cad) releaseSession(cad);
+    if (request.type !== "preview" && cad) releaseSession(cad);
     post({ type: "error", requestId: request.requestId, message });
   }
-};
+}
 
 export {};

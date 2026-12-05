@@ -5,8 +5,9 @@ import { SCREW_BOSS_SIZES, screwBossPlan, snapFitPlan } from "@/lib/enclosureGeo
 import { hirthSettings, knurlSettings } from "@/lib/mechanicalGeometry";
 import { shapeHasTaper } from "@/lib/workplaneShapes";
 import { hingeSettings, practicalShapeDimensions, practicalShapeFields } from "@/lib/practicalShapeSettings";
+import { skadisSettings } from "@/lib/mountingGenerators";
 
-export const NATIVE_LYL_KINDS: ReadonlySet<WorkplaneShape["kind"]> = new Set(["curvedCone", "paraboloid", "screwBoss", "snapFit", "rib", "port", "pulley", "hirth", "knurl", "gridfinity", "hinge", "doubleCountersink", "finishingWasher"]);
+export const NATIVE_LYL_KINDS: ReadonlySet<WorkplaneShape["kind"]> = new Set(["skadis", "latch", "curvedCone", "paraboloid", "screwBoss", "snapFit", "rib", "port", "pulley", "hirth", "knurl", "gridfinity", "hinge", "doubleCountersink", "finishingWasher"]);
 const same = (a: number, b: number) => Math.abs(a - b) < 1e-7;
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 export function assertNativeLylCompatible(shape: WorkplaneShape, direction: "read" | "write" = "write") {
@@ -16,6 +17,16 @@ export function assertNativeLylCompatible(shape: WorkplaneShape, direction: "rea
   if (shape.importedMesh || shape.cadBrep) fail("modified generators need their retained geometry");
   if (shapeHasTaper(shape)) fail("this generator's taper has not been verified");
   for (const field of ["surfaceTexture", "surfaceTextureLayers", "surfaceTextureMask", "slope", "narrow"]) if (extra[field] !== undefined) fail(`unsupported ${field}`);
+  if (shape.kind === "skadis") {
+    const m = skadisSettings(shape);
+    if (!same(m.width, shape.width) || !same(m.height, shape.height) || !same(m.depth, shape.depth)) fail("Skådis supports plates up to 200 mm and total depth up to 100 mm");
+    if (!same(m.fillet, shape.skadisFillet ?? 0)) fail("the inner rounding would obstruct the board slot");
+  }
+  if (shape.kind === "skadis" || shape.kind === "latch") {
+    const supported = shape.kind === "skadis" ? ["skadisClearance", "skadisFillet"] : ["latchPart", "latchWidth", "latchGrip", "latchSpacing"];
+    if (shape.kind === "latch" && [shape.width, shape.depth, shape.height].some((v) => v < 0.1 || v > 500)) fail("latch dimensions must stay between 0.1 and 500 mm");
+    for (const [field, value] of Object.entries(extra)) if (field.startsWith(shape.kind) && !supported.includes(field) && value !== undefined) fail(`unsupported ${field}`);
+  }
   if (shape.kind === "doubleCountersink" || shape.kind === "finishingWasher") {
     for (const field of ["screwHoleRecess", "screwHoleChamfer", "screwHoleSlot", "shapeDrillPointAngle"]) if (extra[field]) fail(`unsupported ${field}`);
   }

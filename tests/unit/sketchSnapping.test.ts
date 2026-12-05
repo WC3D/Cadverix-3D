@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dedupeSketchSnapCandidates, snapSketchPoint, type SketchSnapCandidate } from "@/lib/sketchSnapping";
+import { dedupeSketchSnapCandidates, sameSketchSnap, snapSketchPoint, type SketchSnapCandidate } from "@/lib/sketchSnapping";
 
 const candidates: SketchSnapCandidate[] = [
   { id: "point-a", kind: "point", label: "Endpoint", x: 12, z: 8 },
@@ -19,6 +19,15 @@ function snap(raw: { x: number; z: number }, patch: Partial<Parameters<typeof sn
 }
 
 describe("sketch snapping", () => {
+  it("skips equal hover results but retains changed labels and guides at the same coordinates", () => {
+    const point = { x: 1, z: 2, snap: { kind: "grid" as const, label: "Grid line", xGuide: 1 } };
+    expect(sameSketchSnap(point, structuredClone(point))).toBe(true);
+    expect(sameSketchSnap(null, null)).toBe(true);
+    expect(sameSketchSnap(point, null)).toBe(false);
+    expect(sameSketchSnap(point, { ...point, snap: { ...point.snap, label: "Endpoint" } })).toBe(false);
+    expect(sameSketchSnap(point, { ...point, snap: { ...point.snap, xGuide: 2 } })).toBe(false);
+    expect(sameSketchSnap(point, { ...point, snap: { ...point.snap, kind: "point" } })).toBe(false);
+  });
   it("prioritizes exact geometry anchors over grid lines", () => {
     expect(snap({ x: 30.4, z: 20.2 })).toEqual({ x: 30, z: 20, snap: { kind: "center", label: "Center" } });
   });

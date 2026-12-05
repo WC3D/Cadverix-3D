@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { MeshBVH } from "three-mesh-bvh";
 import type { DrawingPoint, DrawingPoint3 } from "@/lib/drawingSheet";
+import { EdgeTable } from "@/lib/edgeTable";
+import { GridWelder } from "@/lib/gridWeld";
 
 export type DrawingMesh = { vertices: readonly DrawingPoint3[]; faces: readonly [number, number, number][] };
 export type DrawingProjection = {
@@ -32,15 +34,18 @@ export function projectDrawingMeshes(meshes: readonly DrawingMesh[], rotation: D
   const points: THREE.Vector3[] = [];
   const originals: DrawingPoint3[] = [];
   const indices: number[] = [];
-  const welded = new Map<string, number>();
-  const edges = new Map<string, { a: number; b: number; normals: THREE.Vector3[] }>();
+  // Numeric welding/edge tables adapted from henmedia/layerling, c1ffa83c7177 (AGPL-3.0).
+  const welded = new GridWelder(meshes.reduce((sum, mesh) => sum + mesh.vertices.length, 0));
+  const edges = new EdgeTable(triangleCount * 3);
+  const edgeUses = new Uint32Array(edges.capacity);
+  const edgeStart = new Int32Array(edges.capacity), edgeEnd = new Int32Array(edges.capacity);
+  const firstNormal = new Int32Array(edges.capacity), secondNormal = new Int32Array(edges.capacity);
+  const normals: THREE.Vector3[] = [];
+  const edgeOrder: number[] = [];
   const pointId = (point: DrawingPoint3) => {
     if (point.length !== 3 || !point.every(Number.isFinite)) throw new Error("Drawing source contains invalid coordinates");
-    const key = point.map((v) => Math.round(v * 100000)).join(",");
-    const existing = welded.get(key);
-    if (existing !== undefined) return existing;
-    const id = points.length;
-    welded.set(key, id);
+    const id = welded.id(Math.round(point[0] * 100000), Math.round(point[1] * 100000), Math.round(point[2] * 100000));
+    if (!welded.added) return id;
     originals.push([...point]);
     points.push(new THREE.Vector3(...point).applyMatrix4(matrix));
     return id;
@@ -53,12 +58,17 @@ export function projectDrawingMeshes(meshes: readonly DrawingMesh[], rotation: D
       const normal = points[b]!.clone().sub(points[a]!).cross(points[c]!.clone().sub(points[a]!));
       if (normal.lengthSq() < 1e-18) continue;
       normal.normalize();
+      const normalId = normals.length;
+      normals.push(normal);
       indices.push(a, b, c);
       for (const [start, end] of [[a, b], [b, c], [c, a]]) {
-        const key = start! < end! ? `${start}:${end}` : `${end}:${start}`;
-        const edge = edges.get(key) ?? { a: start!, b: end!, normals: [] };
-        edge.normals.push(normal);
-        edges.set(key, edge);
+        const slot = edges.slot(start!, end!);
+        if (edges.added) {
+          edgeStart[slot] = start!; edgeEnd[slot] = end!;
+          edgeOrder.push(slot);
+          firstNormal[slot] = normalId;
+        } else if (edgeUses[slot] === 1) secondNormal[slot] = normalId;
+        edgeUses[slot]++;
       }
     }
   }
@@ -67,9 +77,10 @@ export function projectDrawingMeshes(meshes: readonly DrawingMesh[], rotation: D
   const center = bounds.getCenter(new THREE.Vector3()).toArray() as DrawingPoint3;
   const size = bounds.getSize(new THREE.Vector3());
   const project = (p: THREE.Vector3): DrawingPoint => [p.x - center[0], center[1] - p.y];
-  const candidates = [...edges.values()].filter(({ normals }) => normals.length !== 2
-    || normals[0]!.dot(normals[1]!) < Math.cos(25 * Math.PI / 180)
-    || (normals.some((n) => n.z > 1e-7) && normals.some((n) => n.z < -1e-7)));
+  const creaseCos = Math.cos(25 * Math.PI / 180);
+  const candidates = edgeOrder.filter((slot) => edgeUses[slot] !== 2
+    || normals[firstNormal[slot]].dot(normals[secondNormal[slot]]) < creaseCos
+    || (Math.max(normals[firstNormal[slot]].z, normals[secondNormal[slot]].z) > 1e-7 && Math.min(normals[firstNormal[slot]].z, normals[secondNormal[slot]].z) < -1e-7));
   if (candidates.length > MAX_DRAWING_EDGES) throw new Error("This view has too many drawing edges. Choose fewer or simpler objects.");
   const geometry = new THREE.BufferGeometry();
   // Keep the BVH near the origin so Float32 storage does not lose small edge
@@ -101,8 +112,8 @@ export function projectDrawingMeshes(meshes: readonly DrawingMesh[], rotation: D
       const isHidden = visibility[1]!;
       if (!lines.has(key) || !isHidden) lines.set(key, { a: p, b: q, hidden: isHidden });
     };
-    candidates.forEach(({ a, b }) => add(points[a]!, points[b]!));
-    for (const id of new Set(candidates.flatMap(({ a, b }) => [a, b]))) anchors.push({ point: originals[id]!, projected: project(points[id]!), depth: points[id]!.z, hidden: hidden(points[id]!) });
+    candidates.forEach((slot) => add(points[edgeStart[slot]]!, points[edgeEnd[slot]]!));
+    for (const id of new Set(candidates.flatMap((slot) => [edgeStart[slot], edgeEnd[slot]]))) anchors.push({ point: originals[id]!, projected: project(points[id]!), depth: points[id]!.z, hidden: hidden(points[id]!) });
   } finally { geometry.dispose(); }
   const list = [...lines.values()];
   const path = (hidden: boolean) => list.filter((line) => line.hidden === hidden).map(({ a, b }) => `M ${a.join(" ")} L ${b.join(" ")}`).join(" ");

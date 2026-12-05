@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.40.3
+
+- Replaced macOS automatic updates with manual downloads from the latest GitHub release, avoiding missing updater-manifest errors for unsigned builds.
+- Updated archive, HTTP, XML and deployment dependencies to address security findings; moderate Electron packaging-tool findings remain.
+
+- First missing-generator batch: editable Skådis mounting plates/hooks and clip latches (both/pins/clip), using shared mesh/native STEP plans, fit controls, undo/redo, saved defaults and compatible LYL interchange.
+- Added explicit confirmation for geometry-only LYL import when an incompatible object has a validated saved mesh. Supported objects remain editable; converted objects are labeled, keep transforms and project undo states, and save as ordinary SKF meshes. Missing meshes, unsupported unbaked deformations and invalid assets still block import.
+- Adapted Layerling's numeric vertex/edge tables for cut-boundary checks, SVG mesh validation, drawing projections and face-pattern connectivity, preserving existing welding tolerances.
+- Added conservative SVG outline bounds checks and nearest-parent short-circuiting, and avoided repeated sketch hover/drag updates when coordinates, snap labels and guides are unchanged.
+- Serialized CAD worker requests across kernel initialization/recovery, rejected pending requests on worker replacement, and reclaimed mesh-reconstruction and preview temporaries without releasing prepared geometry.
+- Upgraded `occt-wasm` from 5.17.1 to 5.24.1 and `brepjs` from 19.0.5 to 20.29.0. Runtime staging now includes the kernel's LGPL/OCCT exception, other license notices and source/build pointer.
+- Project formats, minimum-reader versions and the existing partial Layerling `.lyl` compatibility are unchanged.
+
 ## 1.40.2
 
 - Removed the separate 64 MB project JSON limit from autosave and SKF/LYL export/import while retaining archive safety limits.

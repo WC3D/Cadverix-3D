@@ -19,7 +19,7 @@
     <a href="https://github.com/WC3D/Cadverix-3D/stargazers"><img alt="Star Cadverix 3D on GitHub" src="https://img.shields.io/github/stars/WC3D/Cadverix-3D?style=flat&logo=github"></a>
     <a href="https://github.com/sponsors/Formsmith746"><img alt="Sponsor upstream contributors on GitHub" src="https://img.shields.io/badge/GitHub-Sponsor-ea4aaa?logo=githubsponsors&logoColor=white"></a>
     <img alt="Local first" src="https://img.shields.io/badge/local--first-no%20account-0ea5e9">
-    <img alt="Version v1.40.2" src="https://img.shields.io/badge/version-v1.40.2-2563eb">
+    <img alt="Version v1.40.3" src="https://img.shields.io/badge/version-v1.40.3-2563eb">
     <a href="docs/MOBILE_ALPHA.md"><img alt="Mobile support: alpha" src="https://img.shields.io/badge/mobile-alpha-f59e0b"></a>
   </p>
 </div>
@@ -38,12 +38,13 @@ No login. Private projects autosave locally in your browser, with optional share
 
 - **2D Sketching & Parametric Profiles** - draw parametric lines, Bézier curves, three-point arcs (start, end, then bulge), circles, rectangles, polygons, and text with constraints, distance dimensions, region selections, and revolve/extrude/sweep operations.
 - **Local-first projects** - designs live in browser storage with generated project thumbnails.
-- **Editable SKF and Layerling projects** - back up and transfer projects with editable objects, imported assets, and available undo/redo history. Compatible `.lyl` files can be opened, and compatible projects can be exported back to Layerling; SKF remains the lossless native and shared-storage format.
+- **Editable SKF and Layerling projects** - back up and transfer projects with editable objects, imported assets, and available undo/redo history. Compatible `.lyl` files can be opened, and compatible projects can be exported back to Layerling. Unsupported objects with usable saved meshes offer an explicit geometry-only import; this is not full Layerling compatibility. SKF remains the lossless native and shared-storage format.
 - **Real 3D workplane** - grid, camera controls, snap settings, transform handles, outlines, and inspector controls.
 - **Workplane notes** - place editable notes freely on the workplane or pin them to bodies so they follow model transforms; notes participate in undo/redo and SKF/LYL project saves.
 - **Associative construction planes** - create offset, angled, flipped, face-attached, and midplanes for sketches away from the base workplane.
 - **Primitive shape library** - boxes, cylinders, spheres, cones, pyramids, wedges, text, roofs, half spheres, torus shapes, tubes, and more.
 - **Enclosure generators** - screw bosses, snap-fit hooks/catches, ribs/gussets, and ten connector-opening presets under **Generators**, with editable properties and SKF saves. See [controls and limits](docs/LAYERLING_INTEGRATION.md#enclosure-generators).
+- **Mounting generators** - editable Skådis hook plates and clip latches (both, pins or clip), with fit controls, SKF/compatible LYL saves and native STEP export. See [controls and limits](docs/LAYERLING_INTEGRATION.md#skådis-and-latch-first-follow-up-batch).
 - **Mechanical generators** - GT2 pulleys with fixed 2 mm tooth pitch, symmetric Hirth joints, and straight/crossed knurled grips. See [controls and limits](docs/LAYERLING_INTEGRATION.md#mechanical-generators).
 - **Curved primitives and interchange** - editable curved cones and paraboloids, plus native STEP and editable LYL support for selected generators. See [format support and limitations](docs/LAYERLING_INTEGRATION.md#curved-primitives-and-native-interchange).
 - **Solid and hole workflow** - turn shapes into cutters and group them into final geometry.
@@ -226,9 +227,9 @@ Cadverix 3D is local-first. Private projects stay in each user's browser storage
 
 Desktop packaging supports a Windows x64 installer, macOS Intel/Apple Silicon DMGs, and Linux AppImages. Download the matching asset from [GitHub Releases](https://github.com/WC3D/Cadverix-3D/releases).
 
-The source version is **1.40.2**. Desktop installers are built and published by the
+The source version is **1.40.3**. Desktop installers are built and published by the
 Desktop Release workflow when the matching version tag is pushed. Download
-[version 1.40.2](https://github.com/WC3D/Cadverix-3D/releases/tag/v1.40.2) from GitHub Releases once the workflow completes. The previously documented **1.0.15** packages have local build copies in `dist/desktop/`; see the
+[version 1.40.3](https://github.com/WC3D/Cadverix-3D/releases/tag/v1.40.3) from GitHub Releases once the workflow completes. The previously documented **1.0.15** packages have local build copies in `dist/desktop/`; see the
 [build notes](docs/RELEASE_1.0.15.md) for filenames, checksums, signing status,
 and verification. Building locally does not automatically publish a release.
 

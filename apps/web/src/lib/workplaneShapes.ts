@@ -2,6 +2,7 @@ import { createLocalId } from "@/lib/localIds";
 import type { WorkplaneShape } from "@/types/sketchforge";
 import { pulleyFootprint, pulleyMeasures } from "@/lib/pulleySettings";
 import { practicalShapeDimensions } from "@/lib/practicalShapeSettings";
+import { skadisSettings } from "@/lib/mountingGenerators";
 import { printedLabelTextError } from "@/lib/printedLabelPlans";
 
 export function normalizeDegrees(value: number) {
@@ -232,6 +233,10 @@ export function canonicalizeShape(shape: WorkplaneShape): WorkplaneShape {
     next.height = Math.min(500, Math.max(0.1, shape.height)); next.size = Math.max(next.width, next.depth);
   }
   Object.assign(next, practicalShapeDimensions(shape));
+  if (shape.kind === "skadis" && !shape.importedMesh) {
+    const m = skadisSettings(shape);
+    Object.assign(next, { width: m.width, depth: m.depth, height: m.height, size: Math.max(m.width, m.depth) });
+  }
   if (shape.groupedShapes) {
     const children = shape.groupedShapes.map(canonicalizeShape);
     next.groupedShapes = children.every((child, index) => child === shape.groupedShapes![index]) ? shape.groupedShapes : children;
@@ -337,6 +342,8 @@ export function workplaneShapesEqual(a: WorkplaneShape, b: WorkplaneShape) {
     a.snapFitLeadAngle === b.snapFitLeadAngle && a.snapFitRetainAngle === b.snapFitRetainAngle &&
     a.snapFitFoot === b.snapFitFoot && a.ribStyle === b.ribStyle && a.ribTop === b.ribTop &&
     a.ribFoot === b.ribFoot && a.ribThickness === b.ribThickness && a.ribFootThickness === b.ribFootThickness &&
+    a.skadisClearance === b.skadisClearance && a.skadisFillet === b.skadisFillet &&
+    a.latchPart === b.latchPart && a.latchWidth === b.latchWidth && a.latchGrip === b.latchGrip && a.latchSpacing === b.latchSpacing &&
     a.loftBottom === b.loftBottom && a.loftTop === b.loftTop && a.loftTopWidth === b.loftTopWidth && a.loftTopDepth === b.loftTopDepth &&
     a.vaseNeckRatio === b.vaseNeckRatio && a.vaseWall === b.vaseWall && a.vaseBase === b.vaseBase &&
     a.tagIcon === b.tagIcon &&

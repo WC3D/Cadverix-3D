@@ -1,5 +1,6 @@
 "use client";
 import { SKETCH_PLANES } from "@/lib/sketchPlanePicker";
+import { positionsBoundaryEdges } from "@/lib/meshBoundaryEdges";
 
 import { Check, Circle, Circle as CircleIcon, CircleDot, CircleMinus, CirclePlus, CloudUpload, CopyPlus, Download, Eye, EyeOff, FolderOpen, Grid2X2, Hexagon, Hexagon as HexagonIcon, MoveRight, Paintbrush, Pentagon, RotateCw, Route, Ruler, ScanLine, Scissors, Sparkles, Square, Square as SquareIcon, Triangle as TriangleIcon, Type, X } from "lucide-react";
 import type manifoldModule from "manifold-3d";
@@ -2730,6 +2731,8 @@ function geometryMeshForShape(shape: WorkplaneShape): MeshData | null {
     case "tag":
     case "qrCode":
     case "ruler":
+    case "skadis":
+    case "latch":
     case "hinge": geometry = createPracticalShapeGeometry({ ...shape, width, depth, height }); break;
     case "finishingWasher": geometry = createFinishingWasherGeometry({ ...shape, width, depth, height }); break;
     case "flatSpring": geometry = createFlatSpringGeometry({ ...shape, width, depth, height }); break;
@@ -3764,39 +3767,6 @@ function positionsDifferFromMeshData(positions: number[], mesh: MeshData, tolera
 
 function geometryDiffersFromMeshData(geometry: THREE.BufferGeometry, mesh: MeshData, tolerance = 0.0005) {
   return positionsDifferFromMeshData(positionsFromGeometryDrawRange(geometry), mesh, tolerance);
-}
-
-function sortedEdgeKey(a: Vec3, b: Vec3, tolerance: number) {
-  const ak = quantizedPointKey(a, tolerance);
-  const bk = quantizedPointKey(b, tolerance);
-  return ak < bk ? `${ak}|${bk}` : `${bk}|${ak}`;
-}
-
-function edgeMidpoint(a: Vec3, b: Vec3): Vec3 {
-  return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
-}
-
-function addBoundaryEdge(edges: Map<string, { count: number; midpoint: Vec3 }>, a: Vec3, b: Vec3, tolerance: number) {
-  const key = sortedEdgeKey(a, b, tolerance);
-  const existing = edges.get(key);
-  if (existing) {
-    existing.count += 1;
-  } else {
-    edges.set(key, { count: 1, midpoint: edgeMidpoint(a, b) });
-  }
-}
-
-function positionsBoundaryEdges(positions: number[], tolerance = 0.0005) {
-  const edges = new Map<string, { count: number; midpoint: Vec3 }>();
-  for (let i = 0; i + 8 < positions.length; i += 9) {
-    const a: Vec3 = [positions[i], positions[i + 1], positions[i + 2]];
-    const b: Vec3 = [positions[i + 3], positions[i + 4], positions[i + 5]];
-    const c: Vec3 = [positions[i + 6], positions[i + 7], positions[i + 8]];
-    addBoundaryEdge(edges, a, b, tolerance);
-    addBoundaryEdge(edges, b, c, tolerance);
-    addBoundaryEdge(edges, c, a, tolerance);
-  }
-  return Array.from(edges.values()).filter((edge) => edge.count === 1);
 }
 
 function meshDataPositions(mesh: MeshData) {
@@ -6627,6 +6597,8 @@ export function CadverixEditor({
     };
     const createWorker = () => {
       if (disposed) return null;
+      clearCadModifierWatchdog();
+      rejectPendingRequests("The CAD worker was restarted; try again");
       cadModifierWorkerRef.current?.terminate();
       try {
         const worker = new Worker(new URL("../workers/cadModifier.worker.ts", import.meta.url), { type: "module" });

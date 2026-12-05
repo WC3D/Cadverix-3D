@@ -141,9 +141,36 @@ describe("SVG path extrusion", () => {
     const result = buildSvgExtrusionFromPaths([rectangle(0, 0, 10, 10), rectangle(5, 5, 10, 10)]);
     expect(result.analysis.volume).toBeCloseTo(800);
   });
+
+  it("preserves nested holes and islands among many disjoint contours", () => {
+    const paths = [];
+    for (let i = 0; i < 30; i++) paths.push(rectangle(i * 20, 0, 10, 10), rectangle(i * 20 + 2, 2, 6, 6), rectangle(i * 20 + 4, 4, 2, 2));
+    const result = buildSvgExtrusionFromPaths(paths);
+    expect(result.analysis.volume).toBeCloseTo(30 * (100 - 36 + 4) * 4, 5);
+    expect(result.analysis.boundaryEdges).toBe(0);
+  });
+
+  it("does not nest touching, crossing or equally sized contours", () => {
+    const result = buildSvgExtrusionFromPaths([
+      rectangle(0, 0, 10, 10), rectangle(0, 2, 2, 2),
+      rectangle(8, 8, 4, 4), rectangle(20, 0, 10, 10),
+    ]);
+    expect(result.analysis.volume).toBeCloseTo((100 + 4 + 16 + 100) * 4, 5);
+  });
 });
 
 describe("triangle-soup solid validation", () => {
+  it("adds disconnected volumes with opposite winding and still counts non-manifold edges", () => {
+    const left = geometryPositions(new THREE.BoxGeometry(2, 3, 4));
+    const right = geometryPositions(new THREE.BoxGeometry(2, 3, 4).translate(10, 0, 0));
+    for (let i = 0; i < right.length; i += 9) {
+      for (let axis = 0; axis < 3; axis++) [right[i + 3 + axis], right[i + 6 + axis]] = [right[i + 6 + axis], right[i + 3 + axis]];
+    }
+    expect(analyzeTriangleSoup([...left, ...right])).toMatchObject({ volume: 48, boundaryEdges: 0, nonManifoldEdges: 0, vertexCount: 16 });
+    expect(analyzeTriangleSoup([...left, ...left]).nonManifoldEdges).toBeGreaterThan(0);
+    expect(analyzeTriangleSoup([0, 0, 0, 0, 0, 0, 0, 0, 0]).degenerateTriangles).toBe(1);
+    expect(() => analyzeTriangleSoup([NaN, 0, 0, 1, 0, 0, 0, 1, 0])).toThrow("non-finite");
+  });
   it("accepts a closed box", () => {
     const positions = geometryPositions(new THREE.BoxGeometry(2, 3, 4));
     const analysis = validateClosedSolidTriangleSoup(positions);

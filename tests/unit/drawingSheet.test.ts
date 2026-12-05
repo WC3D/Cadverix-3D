@@ -48,6 +48,20 @@ describe("CAD drawing sheets", () => {
     expect(assembly.lines.filter((line) => !line.hidden)).toHaveLength(4);
   });
 
+  it("preserves projection and anchor order across indexed and triangle-soup meshes", () => {
+    for (const rotation of Object.values(DRAWING_VIEWS)) {
+      const indexed = mesh(new THREE.CylinderGeometry(5, 5, 10, 24));
+      const soup = mesh(new THREE.CylinderGeometry(5, 5, 10, 24).toNonIndexed());
+      expect(projectDrawingMeshes([soup], rotation)).toEqual(projectDrawingMeshes([indexed], rotation));
+    }
+  });
+
+  it("retains malformed-geometry and complexity checks", () => {
+    expect(() => projectDrawingMeshes([{ vertices: [[0, 0, NaN]], faces: [[0, 0, 0]] }], [0, 0, 0])).toThrow("invalid coordinates");
+    expect(() => projectDrawingMeshes([{ vertices: [[0, 0, 0]], faces: [[0, 1, 2]] }], [0, 0, 0])).toThrow("invalid triangle");
+    expect(() => projectDrawingMeshes([{ vertices: [[0, 0, 0]], faces: Array.from({ length: 100001 }, () => [0, 0, 0] as [number, number, number]) }], [0, 0, 0])).toThrow("100,000");
+  });
+
   it("keeps model dimensions independent of sheet placement and view scale", () => {
     const projection = projectDrawingMeshes([mesh(new THREE.BoxGeometry(20, 10, 30))], DRAWING_VIEWS.Front);
     const sheet = createDrawingSheet();

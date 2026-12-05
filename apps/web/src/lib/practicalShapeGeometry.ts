@@ -5,6 +5,7 @@ import { practicalShapePlan, type PracticalPiece } from "@/lib/practicalShapePla
 import type { WorkplaneShape } from "@/types/sketchforge";
 import { buildRoundedRectContour } from "@/lib/roundedBoxGeometry";
 import type { ManifoldSolid } from "@/lib/manifoldSplit";
+import { latchDimensions } from "@/lib/mountingGenerators";
 
 let geometryRuntime: ManifoldToplevel | null = null;
 export const setPracticalGeometryRuntime = (runtime: ManifoldToplevel) => { geometryRuntime = runtime; };
@@ -12,7 +13,16 @@ export const practicalGeometryReady = () => geometryRuntime !== null;
 
 function pieceGeometry(piece: PracticalPiece) {
   if (piece.kind === "planar") {
-    const geometry = new THREE.ExtrudeGeometry(piece.path, { depth: piece.height, bevelEnabled: false, curveSegments: 8 });
+    // Arc endpoints can differ by rounding; extruding both leaves cracks after welding.
+    const clean = (points: THREE.Vector2[]) => points.filter((p, i) => !i || p.distanceToSquared(points[i - 1]) > 1e-12);
+    const sampled = piece.path.extractPoints(8), path = new THREE.Shape(clean(sampled.shape));
+    path.holes = sampled.holes.map((points) => new THREE.Path(clean(points)));
+    const geometry = new THREE.ExtrudeGeometry(path, { depth: piece.height, bevelEnabled: false });
+    if (piece.axis === "x") {
+      geometry.rotateY(-Math.PI / 2);
+      geometry.translate(piece.at[0] + piece.height, piece.at[1], piece.at[2]);
+      return geometry;
+    }
     geometry.rotateX(-Math.PI / 2); geometry.scale(piece.scale, 1, piece.scale); geometry.translate(...piece.at); return geometry;
   }
   if (piece.kind === "round") {
@@ -61,6 +71,10 @@ export function createPracticalShapeGeometry(shape: WorkplaneShape, runtime = ge
       const geometry = new THREE.BufferGeometry(); geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3)); geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(mesh.triVerts), 1)); results.push(geometry);
     }
     const combined = mergeGeometries(results)!, finished = toCreasedNormals(combined, Math.PI / 6);
+    if (shape.kind === "latch") {
+      const natural = latchDimensions(shape);
+      finished.scale(shape.width / natural.width, shape.height / natural.height, shape.depth / natural.depth);
+    }
     if (finished !== combined) combined.dispose(); finished.computeBoundingBox(); return finished;
   } finally {
     results.forEach((geometry) => geometry.dispose());

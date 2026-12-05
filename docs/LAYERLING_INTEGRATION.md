@@ -6,6 +6,32 @@ retain AGPL-3.0 attribution in their source files; Cadverix remains AGPL-3.0.
 This is a selective adaptation, not a merge of Layerling's editor, branding,
 storage endpoints, deployment settings, or project format.
 
+## December 2026 performance follow-up
+
+Selected algorithms were adapted from Layerling through `c1ffa83c7177`
+(December 5, 2026), particularly `7aa05a55be83`, `b67df5fd4073`,
+`9be92cd7cc56` and `85c330ad0642`:
+
+- Numeric vertex welding and edge tables replace per-corner/per-edge string
+  keys in cut-boundary checks, SVG solid analysis and drawing projection.
+  Face-pattern connectivity also reuses numeric vertex IDs.
+- SVG nesting caches outline bounds, rejects safely separated edges, and stops
+  at the nearest enclosing parent. Uncertain large-coordinate tests retain the
+  exhaustive path. Collapsed cut triangles no longer introduce false gaps.
+- Sketch pointer updates preserve state when coordinates and all snap metadata
+  are unchanged; labels and guides still update independently of position.
+- CAD requests run sequentially even while the kernel loads or recovers.
+  Replacing a worker rejects its pending requests and clears old watchdogs.
+  Mesh reconstruction releases intermediate handles; preview checkpoints reclaim
+  temporary geometry while retaining the prepared body and edges.
+
+Preview cleanup uses the kernel checkpoint API. The subsequent dependency upgrade
+pins `occt-wasm` 5.24.1 and `brepjs` 20.29.0, the versions available through the
+configured registry (`brepjs` 20.30.1 returned 404). Project formats and modeling
+limits are unchanged. Upstream's multilingual
+release-history lazy loading and speedups for generators with different local
+implementations were not imported.
+
 ## Storage and safety
 
 - Project-list replacement never deletes the old list first. A quota error
@@ -226,7 +252,9 @@ CAD B-Rep still uses the existing exact-body exporter. Snap-fit hook/catch/both
 remain editable and export without fusing separate parts. LYL flips the snap
 hook's local Z mirror on write and read to preserve its facing direction.
 
-The kernel is pinned to `occt-wasm 5.17.1` with compatible `brepjs 19.0.5`.
+The kernel is pinned to `occt-wasm 5.24.1` with compatible `brepjs 20.29.0`.
+Runtime staging includes the package's license notices, OCCT LGPL exception
+and `SOURCE.txt` source/build pointer beside the WASM.
 This replaces the old kernel that corrupted affine bodies during BREP/STEP
 serialization and did not truly fuse face-adjacent solids in its batch union.
 Previously blocked oval and pointed quadratic profiles now pass real-kernel
@@ -248,6 +276,52 @@ standalone snap catches, short hooks/catches, and geometry-budget/clamp differen
 These are deliberate partial mappings,
 not complete Layerling parity. Use SKF when a compatibility check refuses LYL.
 Cross-application interactive editing in Layerling has not been verified.
+
+### LYL import is compatibility-limited
+
+`.lyl` remains an accepted editable-project import, not a promise to open every
+current Layerling design. Compatible primitives, meshes, groups, notes, retained
+history and the mapped generator variants above are supported. The reader
+currently accepts Layerling format/minimum-reader versions 1–3.
+
+Known incompatible features are rejected during validation, including:
+
+- Upstream lofts, vases, flat springs and rulers, and definitions using the local
+  `tag`/`qrCode` shape kinds with incompatible upstream parameters.
+- Unsupported native generator variants, such as advanced Gridfinity/hinges,
+  rib feet, self-tapping bosses, and modified generators with retained geometry.
+- Unknown shape kinds without usable saved meshes, extended extrusion/curved-text settings and
+  history-specific workplanes.
+
+These are known checks, not exhaustive validation of every new Layerling field.
+Upstream name/icon-tag and QR-code library presets use text metadata rather than
+the local generator models; opening a file is not proof of full-fidelity import.
+Checks also cover retained history, so an unsupported object in an older undo
+state can prevent the package from opening. Keep the original LYL; use STEP (when exact
+geometry is available), 3MF or STL from Layerling for otherwise unsupported
+designs. Those formats do not retain Layerling's editable generator settings or
+undo history.
+
+### Optional saved-mesh fallback
+
+When opening an incompatible packaged LYL with a standalone derived-mesh asset,
+**Import saved geometry instead?** offers Cancel or an explicitly approved
+geometry-only import. The default/programmatic reader remains strict; callers
+must opt in with `allowLylMeshFallback: true`.
+
+Supported objects remain editable. Converted objects become ordinary mesh objects
+named **(LYL geometry only)**; their dimensions, placement, rotations, mirrors,
+supported taper settings, colors, visibility and locking are retained. Project
+undo states are retained and converted consistently. Generator parameters and
+retained exact CAD data on these converted objects are not preserved; keep the
+original file for future editable imports. SKF saves retain the converted meshes.
+
+The reader checks archive safety limits, asset hashes, mesh headers, finite
+coordinates/normals, base dimensions and triangle counts. It does not manufacture
+geometry, regenerate unsupported objects from source files, or bypass unknown
+format versions, operations or workplane semantics. Groups without a standalone
+mesh, missing geometry, and unsupported deformation/texture fields not known to
+be baked remain errors. This is not a guarantee for every current Layerling file.
 
 Existing-shape STEP coverage now also includes rounded boxes without top/bottom
 fillets, ellipses, capsules, circular/elliptical tubes and rings, counterbores,
@@ -284,6 +358,24 @@ and hinge separation through the upward half turn. Physical calibration and
 bridge sag remain printer/material-dependent: test-print before a large batch.
 
 ## Smaller generators and advanced variants
+
+### Skådis and latch: first follow-up batch
+
+- **Skådis hook:** plate width 5–200 mm, height 13–200 mm, total depth up to
+  100 mm, adjustable plate thickness, slot clearance 0–1 mm and bounded inner
+  rounding. Hook columns and lower anti-tilt pegs follow the nominal 40 mm grid
+  for 5 × 15 mm slots in a 5 mm board.
+- **Latch:** both pin mounts plus removable clip, pins only, or clip alone.
+  Clip width 6–30 mm, grip 0.05–1 mm and adjustable pin spacing up to 80 mm.
+  Both retains three separate bodies; changing fit controls restores the natural
+  dimensions. Independent stretching is permitted but changes physical fit.
+
+Both appear under Generators and support shared viewport/boolean/mesh-export
+geometry, native STEP, duplication, undo/redo, workspace defaults, SKF and
+compatible editable LYL. Fit measures and profiles are adapted from Layerling's
+`skadisGeometry.ts`, `lidLatch.ts` and `latchShape.ts` at `c1ffa83c7177`
+(AGPL-3.0). Existing Manifold/OCCT plan builders replace upstream mesh builders.
+Test-print the fit before use; neither generator is load-rated.
 
 **Generators** now also contains:
 
@@ -340,7 +432,7 @@ volume, BREP serialization, and single/assembly STEP round-trips independently.
 Mechanical kernel tests cover closed quadratic
 meshes at extreme bends and top diameters with elliptical resizing.
 
-The full unit suite passed (955 tests). Full kernel suites passed 178 tests plus
+The full unit suite passed (985 tests). Full kernel suites passed 190 tests plus
 the one expected coarse-knurl failure. Chromium workflows exercise live edits,
 history, stored reload, 3MF and editable LYL downloads for curved/mechanical
 generators and Gridfinity/hinges, plus native STEP worker downloads for all seven.
@@ -353,11 +445,19 @@ Interactive editing in Layerling, WebKit and physical fit tests remain unverifie
 
 ## Remaining integration work
 
+Compared with Layerling `c1ffa83c7177`, missing dedicated generators/library
+variants still include architectural building parts and Patties
+pattern plates, photo/SVG-fitted tool inserts, plant pots, lampshades, SBC boards,
+fans and folding handles. Polygon, cove and sector primitives and Layerling's
+dedicated `thread` shape are also not mapped; Cadverix's local screw/nut/thread
+tools are not that upstream parameter model. Cable-channel routing and mold
+generation are separate missing tools, not entries in the local Generators menu.
+
 This is not completion of the whole upstream merge. In the requested order:
 
 1. **Native interchange:** STEP is implemented for the nine added generator kinds;
-   remaining LYL semantic gaps are explicitly rejected above. No faceted STEP or
-   mesh-only LYL substitutes were added.
+    remaining LYL semantic gaps are explicitly rejected or use the approved,
+    labeled saved-mesh fallback above. No faceted STEP substitutes were added.
 2. **Gridfinity and print-in-place hinges:** bounded basic variants integrated;
    advanced variants and cross-application interactive tests remain pending.
 3. **Advanced parity:** the eight smaller generator categories are implemented in

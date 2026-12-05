@@ -42,6 +42,7 @@ import { normalizeHoneycombCellSize, normalizeHoneycombFrameWidth, normalizeHone
 import { normalizeSpringQuality, normalizeSpringTurns, normalizeSpringWire, springTurnLimits, springWireLimits } from "@/lib/springGeometry";
 import { SCREW_BOSS_SIZES, screwBossPlan, snapFitPlan } from "@/lib/enclosureGeometry";
 import { gridfinitySettings, hingeSettings } from "@/lib/practicalShapeSettings";
+import { latchDimensions, latchSettings, skadisSettings } from "@/lib/mountingGenerators";
 import { flatSpringSettings } from "@/lib/flatSpringGeometry";
 import { finishingWasherMeasures } from "@/lib/finishingWasherGeometry";
 import { printedLabelTextError, qrMatrix } from "@/lib/printedLabelPlans";
@@ -186,6 +187,30 @@ function getShapePropertiesWithAppLimits(shape: WorkplaneShape, onUpdate: ShapeI
     { label: "Length", value: depth, min: MIN_SHAPE_SIZE, max: 160, onChange: setDepth },
     { label: "Height", value: shape.height, min: MIN_SHAPE_SIZE, max: 160, onChange: setHeight },
   ];
+  if (shape.kind === "skadis") {
+    const m = skadisSettings(shape);
+    return [
+      { label: "Slot Clearance", value: m.gap, min: 0, max: 1, step: 0.05, onChange: (skadisClearance) => {
+        const next = skadisSettings({ ...shape, skadisClearance, depth: m.plate + 8 + 2 * skadisClearance });
+        onUpdate({ skadisClearance, skadisFillet: next.fillet, depth: next.depth });
+      } },
+      { label: "Inner Rounding", value: m.fillet, min: 0, max: m.maxFillet, step: 0.1, onChange: (skadisFillet) => onUpdate({ skadisFillet }) },
+      { label: "Plate Thickness", value: m.plate, min: 1, max: 30, step: 0.1, onChange: (plate) => onUpdate({ depth: plate + 8 + 2 * m.gap }) },
+      { label: "Width", value: m.width, min: 5, max: 200, onChange: setWidth },
+      { label: "Height", value: m.height, min: 13, max: 200, onChange: setHeight },
+    ];
+  }
+  if (shape.kind === "latch") {
+    const m = latchSettings(shape);
+    const update = (patch: Partial<WorkplaneShape>) => onUpdate({ ...patch, ...latchDimensions({ ...shape, ...patch }) });
+    return [
+      { type: "select", label: "Latch Part", value: m.part, options: ["both", "pins", "clip"], onChange: (latchPart) => update({ latchPart: latchPart as WorkplaneShape["latchPart"] }) },
+      { label: "Clip Width", value: m.clipWidth, min: 6, max: 30, step: 0.1, onChange: (latchWidth) => update({ latchWidth }) },
+      { label: "Grip", value: m.grip, min: 0.05, max: 1, step: 0.05, onChange: (latchGrip) => update({ latchGrip }) },
+      { label: "Pin Spacing", value: m.spacing, min: m.minSpacing, max: 80, step: 0.1, onChange: (latchSpacing) => update({ latchSpacing }) },
+      ...enclosureDimensions.map((p) => ({ ...p, min: 0.1, max: 500 })),
+    ];
+  }
   if (shape.kind === "tag" || shape.kind === "qrCode") return [
     { type: "text", label: shape.kind === "tag" ? "Tag Text" : "QR Text", value: shape.text ?? (shape.kind === "tag" ? "NAME" : "https://example.com"), maxLength: shape.kind === "tag" ? 48 : 120, validate: (value) => printedLabelTextError(shape.kind, value), onChange: (text) => onUpdate({ text }) },
     ...(shape.kind === "tag" ? [{ type: "select" as const, label: "Tag Icon", value: shape.tagIcon ?? "none", options: ["none", "star", "heart"], onChange: (value: string) => onUpdate({ tagIcon: value as WorkplaneShape["tagIcon"] }) }] : []),
@@ -1028,7 +1053,9 @@ export function ShapeInspector({
             <ShapePropertyRows properties={primaryProperties} workspace={workspace} disabled={locked} onInteractionActiveChange={onInteractionActiveChange} />
             {shape.kind === "pulley" ? <p>GT2: fixed 2 mm pitch. Diameter and total height follow the teeth, band, flanges and hub. Width handles choose a tooth count; height handles change belt width. Test fit before loading a belt.</p> : null}
             {shape.kind === "gridfinity" ? <p>42 mm grid; up to 4 × 4 cells. Bins use 7 mm height units, a 1.2 mm floor and optional 6.5 × 2.4 mm magnet pockets. Test-print a foot/socket before making a large set.</p> : null}
-            {shape.kind === "hinge" ? <p>Two separate leaves with an integrated pin, printed flat. Clearance applies around the pin and between knuckles. Test your printer and material; bridges can sag and fuse moving parts.</p> : null}
+             {shape.kind === "hinge" ? <p>Two separate leaves with an integrated pin, printed flat. Clearance applies around the pin and between knuckles. Test your printer and material; bridges can sag and fuse moving parts.</p> : null}
+             {shape.kind === "skadis" ? <p>Fits the nominal 5 × 15 mm slots on a 40 mm Skådis grid. Add holders to the plate's front. Test-print the clearance and rounding; this is not load-rated.</p> : null}
+             {shape.kind === "latch" ? <p>Both includes two separate pin mounts and a removable clip. Print and fit-test the clip separately. Changing fit settings restores the natural dimensions; stretching changes the fit.</p> : null}
             {shape.kind === "knurl" && shape.knurlPattern === "diamond" ? <p>Crossed knurls are mesh-only for geometry exports: use STL, OBJ or 3MF. SKF/compatible LYL keep their settings editable. Choose Straight for native STEP.</p> : null}
             {shape.kind === "ruler" ? <p>Millimetre scale starts at the left edge. Engraved ticks are 1 mm apart, numbered every 10 mm. Print at 100% and check against a calibrated rule; shrinkage affects accuracy.</p> : null}
             {shape.kind === "flatSpring" ? <p>Rounded serpentine band with plain ends. Band width is limited to keep turns apart. Test the material and layer direction; this is not a rated load-bearing spring. SKF keeps its settings editable.</p> : null}

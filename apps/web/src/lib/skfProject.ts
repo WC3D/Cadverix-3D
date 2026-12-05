@@ -17,6 +17,7 @@ import { MECHANICAL_NUMERIC_LIMITS } from "@/lib/mechanicalShapeFields";
 import { PRACTICAL_NUMERIC_LIMITS } from "@/lib/practicalShapeSettings";
 import { printedLabelTextError } from "@/lib/printedLabelPlans";
 import { assertNativeLylCompatible, nativeLylPlacement, NATIVE_LYL_KINDS } from "@/lib/nativeLylSupport";
+import { skadisSettings } from "@/lib/mountingGenerators";
 import type { CadDisplayEdge, GridSize, ProjectAsset, ProjectAssetSourceFormat, SketchOperation, SketchRevolveSettings, WorkplaneNote, WorkplaneShape, WorkplaneWorkspaceSettings } from "@/types/sketchforge";
 
 export const SKF_SCHEMA_ID = "com.sketchforge.project";
@@ -31,7 +32,7 @@ export const SKF_HYBRID_FORMAT_VERSION = 4;
 export const SKF_PARAMETRIC_FORMAT_VERSION = 5;
 export const SKF_MINIMUM_READER_VERSION = 2;
 export const SKF_OLDEST_READABLE_FORMAT_VERSION = 1;
-export const SKF_CREATED_WITH_VERSION = "1.40.2";
+export const SKF_CREATED_WITH_VERSION = "1.40.3";
 export const SKF_MEDIA_TYPE = "application/vnd.sketchforge.project+zip";
 export const LYL_MEDIA_TYPE = "application/vnd.layerling.project+zip";
 
@@ -75,7 +76,7 @@ const SHAPE_KINDS = new Set([
   "box", "cylinder", "sphere", "sketch", "scribble", "cone", "pyramid", "roof", "text", "roundRoof",
   "halfSphere", "torus", "tube", "gear", "screw", "washer", "nut", "ring", "wedge", "polygon", "icosahedron", "constructionPlane", "mesh",
   "roundedBox", "ellipse", "slot", "star", "heart", "crescent", "teardrop", "counterbore", "countersink", "dovetail", "spring", "honeycomb", "doubleCountersink", "finishingWasher", "flatSpring", "ruler",
-  "bentTube", "sketchProfile", "screwBoss", "snapFit", "rib", "port", "pulley", "hirth", "knurl", "curvedCone", "paraboloid", "gridfinity", "hinge", "loft", "vase", "tag", "qrCode",
+  "bentTube", "sketchProfile", "screwBoss", "snapFit", "rib", "port", "pulley", "hirth", "knurl", "curvedCone", "paraboloid", "gridfinity", "hinge", "skadis", "latch", "loft", "vase", "tag", "qrCode",
 ]);
 
 const FEATURE_TYPES = new Set([
@@ -200,6 +201,7 @@ export type SkfProjectExportInput = {
 };
 
 export type SkfRestoredProject = {
+  importWarnings?: string[];
   sourceProjectId?: string;
   projectName: string;
   createdAt: number;
@@ -228,7 +230,15 @@ export type SkfSourceImporter = (asset: ProjectAsset) => Promise<NonNullable<Wor
 
 export type ImportSkfOptions = {
   sourceImporter?: SkfSourceImporter;
+  allowLylMeshFallback?: boolean;
 };
+
+export class LylMeshFallbackAvailable extends Error {
+  constructor(reason: string) {
+    super(`${reason}. A saved mesh is available for geometry-only import. Generator settings will not remain editable; keep the original LYL.`);
+    this.name = "LylMeshFallbackAvailable";
+  }
+}
 
 type ArchiveFiles = Record<string, Uint8Array>;
 
@@ -1302,6 +1312,11 @@ function validateShapeDefinition(definition: Record<string, unknown>, label: str
   if ([definition.width, definition.depth, definition.height].some((value) => Math.abs(value as number) > 1e9)) {
     throw new Error(`${label} dimensions exceed the supported range`);
   }
+  if (kind === "skadis") {
+    const m = skadisSettings(definition as unknown as WorkplaneShape);
+    if (Math.abs(m.width - (definition.width as number)) > 1e-7 || Math.abs(m.height - (definition.height as number)) > 1e-7 || Math.abs(m.depth - (definition.depth as number)) > 1e-7) throw new Error(`${label}: Skådis dimensions exceed the supported range`);
+    if (m.fillet !== (definition.skadisFillet ?? 0)) throw new Error(`${label}: Skådis rounding obstructs the slot`);
+  }
   [
     "cornerFillet", "topBottomFillet", "roundedBoxQuality", "starPoints", "starInnerSize", "starOuterFillet", "starInnerFillet", "starQuality",
     "heartTipFillet", "heartQuality", "crescentThickness", "crescentTipFillet", "crescentQuality", "screwHoleShaft", "screwHoleHeadDepth",
@@ -1460,7 +1475,36 @@ function validateFeatureGraph(features: unknown, activeObjectIds: Set<string>) {
   byId.forEach((_feature, id) => visit(id));
 }
 
-async function validateDocumentAndAssets(raw: unknown, files: ArchiveFiles) {
+function lylCompatibilityIssue(definition: Record<string, unknown>, node: SkfShapeNodeV1): string | undefined {
+  stringValue(definition.kind, "Layerling shape kind");
+  if (!SHAPE_KINDS.has(String(definition.kind))) return `Layerling has unknown shape type '${definition.kind}'`;
+  if (["loft", "vase", "flatSpring", "ruler", "tag", "qrCode"].includes(String(definition.kind)) || definition.kind === "spring" && definition.springForm === "flat") return `Layerling '${definition.kind}' generator parameters are not compatible`;
+  const unsupported = ["extrudeTwist", "extrudeTopOffsetX", "extrudeTopOffsetZ", "textCurved", "textRadius", "textSize", "textInward", "textFlipped", "topWidth", "topDepth", "transparent",
+    "nameTag", "iconTag", "qrCode", "toolInsert", "sbcBoard", "fan", "foldingHandle", "planter", "lampshade", "surfaceTexture", "surfaceTextureLayers", "surfaceTextureMask", "slope", "narrow"];
+  const field = unsupported.find((key) => definition[key] !== undefined);
+  if (field) return `Layerling object '${node.objectId}' uses unsupported feature '${field}'`;
+  if (NATIVE_LYL_KINDS.has(definition.kind as WorkplaneShape["kind"])) {
+    if (node.importedMesh || node.cadBrepAssetId || node.edgeTreatmentHistory?.length) return `Layerling modified generator '${node.objectId}' needs retained geometry`;
+    try { assertNativeLylCompatible(definition as unknown as WorkplaneShape, "read"); }
+    catch (error) { return error instanceof Error ? error.message : "Incompatible Layerling generator"; }
+  }
+}
+
+function lylMeshDefinition(definition: Record<string, unknown>) {
+  const mesh: Record<string, unknown> = { kind: "mesh", name: `${stringValue(definition.name, "Layerling object name")} (LYL geometry only)` };
+  for (const field of ["elevation", "rotationX", "rotationZ"]) if (definition[field] !== undefined) finiteNumber(definition[field], `Layerling object ${field}`);
+  for (const field of ["mirrorX", "mirrorY", "mirrorZ", "hole", "hidden", "locked"]) {
+    if (definition[field] !== undefined && typeof definition[field] !== "boolean") throw new Error(`Layerling object ${field} must be boolean`);
+  }
+  const tapers = ["taperTopWidth", "taperTopDepth", "taperBottomWidth", "taperBottomDepth", "taperTopScale", "taperBottomScale"];
+  for (const field of tapers) if (definition[field] !== undefined && finiteNumber(definition[field], `Layerling object ${field}`) <= 0) throw new Error("Layerling mesh taper must be positive");
+  for (const field of ["id", "color", "x", "z", "elevation", "size", "width", "depth", "height", "rotation", "rotationX", "rotationZ", "mirrorX", "mirrorY", "mirrorZ", "hole", "hidden", "locked", "rotationPivot", ...tapers]) {
+    if (definition[field] !== undefined) mesh[field] = definition[field];
+  }
+  return mesh;
+}
+
+async function validateDocumentAndAssets(raw: unknown, files: ArchiveFiles, options: ImportSkfOptions = {}) {
   const document = objectRecord(raw, "project.json") as unknown as SkfProjectDocumentV1;
   if (document.schema !== SKF_SCHEMA_ID && document.schema !== LYL_SCHEMA_ID) throw new Error("This file is not a supported Cadverix 3D (.skf) or Layerling project");
   const layerlingProject = document.schema === LYL_SCHEMA_ID;
@@ -1505,6 +1549,8 @@ async function validateDocumentAndAssets(raw: unknown, files: ArchiveFiles) {
 
   const stateById = new Map<string, SkfStateV1>();
   const activeObjectIds = new Set<string>();
+  const fallbackWarnings = new Map<string, string>();
+  const fallbackMeshCounts = new Map<string, number>();
   for (let stateIndex = 0; stateIndex < document.states.length; stateIndex += 1) {
     const state = document.states[stateIndex];
     if (state.electronics !== undefined) {
@@ -1518,7 +1564,7 @@ async function validateDocumentAndAssets(raw: unknown, files: ArchiveFiles) {
     state.nodes.forEach((node, nodeIndex) => {
       const nodeId = stringValue(node?.nodeId, `states[${stateIndex}].nodes[${nodeIndex}].nodeId`);
       if (nodeById.has(nodeId)) throw new Error(`State '${stateId}' contains duplicate node ID '${nodeId}'`);
-      const definition = objectRecord(node.definition, `node '${nodeId}'.definition`);
+      let definition = objectRecord(node.definition, `node '${nodeId}'.definition`);
       if (definition.pcbInstance !== undefined) {
         const link = objectRecord(definition.pcbInstance, "PCB instance");
         if (!state.electronics?.boards.some((board) => board.id === link.boardId)) throw new Error("PCB instance references a missing board design");
@@ -1528,19 +1574,38 @@ async function validateDocumentAndAssets(raw: unknown, files: ArchiveFiles) {
         if (link.unmodeledComponents !== undefined && (!Number.isInteger(link.unmodeledComponents) || Number(link.unmodeledComponents) < 0 || Number(link.unmodeledComponents) > 2000)) throw new Error("Invalid PCB model-availability count");
       }
       if (layerlingProject) {
-        if (["loft", "vase", "flatSpring", "ruler", "tag", "qrCode"].includes(String(definition.kind)) || definition.kind === "spring" && definition.springForm === "flat") throw new Error(`Layerling '${definition.kind}' generator parameters are not compatible; use STEP or a mesh export instead`);
-        const unsupportedFields = [
-          "extrudeTwist", "extrudeTopOffsetX", "extrudeTopOffsetZ",
-          "textCurved", "textRadius", "textSize", "textInward", "textFlipped",
-          "topWidth", "topDepth", "transparent",
-        ].filter((field) => definition[field] !== undefined);
-        if (unsupportedFields.length) {
-          throw new Error(`Layerling object '${node.objectId}' uses unsupported feature '${unsupportedFields[0]}'`);
+        const issue = lylCompatibilityIssue(definition, node);
+        if (issue) {
+          const unbaked = ["extrudeTwist", "extrudeTopOffsetX", "extrudeTopOffsetZ", "topWidth", "topDepth", "slope", "narrow", "surfaceTexture", "surfaceTextureLayers", "surfaceTextureMask"].find((key) => definition[key] !== undefined && definition[key] !== 0 && definition[key] !== false);
+          if (unbaked) throw new Error(`${issue}; '${unbaked}' is not known to be baked into the saved mesh. Export STEP or 3MF from Layerling instead.`);
+          const mesh = node.importedMesh;
+          const asset = mesh?.meshAssetId ? assetById.get(mesh.meshAssetId) : undefined;
+          if (!asset || asset.kind !== "derived-mesh" || node.groupedShapeNodeIds?.length) throw new Error(`${issue}; no standalone saved mesh is available. Export STEP or 3MF from Layerling instead.`);
+          if (!options.allowLylMeshFallback) throw new LylMeshFallbackAvailable(issue);
+          definition = lylMeshDefinition(definition);
+          validateShapeDefinition(definition, `node '${nodeId}'`);
+          for (const key of ["baseWidth", "baseDepth", "baseHeight"] as const) {
+            if (finiteNumber(mesh![key], `object '${node.objectId}'.${key}`) <= 0) throw new Error("Saved fallback mesh has non-positive base dimensions");
+          }
+          let count = fallbackMeshCounts.get(asset.id);
+          if (count === undefined) {
+            const decoded = decodeMeshCache(files[asset.path]);
+            if (!decoded.positions.length || decoded.positions.length % 9 || decoded.positions.some((v) => !Number.isFinite(v))
+              || decoded.normals && (decoded.normals.length !== decoded.positions.length || decoded.normals.some((v) => !Number.isFinite(v)))) throw new Error("Saved fallback mesh contains invalid triangles or normals");
+            count = decoded.positions.length / 9;
+            fallbackMeshCounts.set(asset.id, count);
+          }
+          if (mesh!.triangleCount !== count) throw new Error("Saved fallback mesh triangle count does not match its asset");
+          node.definition = definition;
+          node.objectType = "imported";
+          node.importedMesh = { meshAssetId: asset.id, baseWidth: mesh!.baseWidth, baseDepth: mesh!.baseDepth, baseHeight: mesh!.baseHeight, triangleCount: count, sourceFormat: "json" };
+          delete node.cadBrepAssetId;
+          delete node.cadDisplayEdgesAssetId;
+          fallbackWarnings.set(`${node.objectId}:${String(node.definition.name)}`, `${definition.name}: ${issue}. Saved mesh imported without generator settings.`);
         }
       }
       const objectId = validateShapeDefinition(definition, `node '${nodeId}'`);
       if (layerlingProject && NATIVE_LYL_KINDS.has(definition.kind as WorkplaneShape["kind"])) {
-        if (node.importedMesh || node.cadBrepAssetId || node.edgeTreatmentHistory?.length) throw new Error(`Layerling modified generator '${node.objectId}' needs unsupported retained geometry. Use its source or STEP instead.`);
         assertNativeLylCompatible(definition as unknown as WorkplaneShape, "read");
         Object.assign(definition, nativeLylPlacement(definition as unknown as WorkplaneShape));
       }
@@ -1620,7 +1685,7 @@ async function validateDocumentAndAssets(raw: unknown, files: ArchiveFiles) {
       finiteNumber(coordinates.z, `editor.${fieldName}.${field}.z`);
     }
   }
-  return { document, assetById, stateById };
+  return { document, assetById, stateById, importWarnings: [...fallbackWarnings.values()] };
 }
 
 async function defaultSourceImporter(asset: ProjectAsset) {
@@ -1913,7 +1978,7 @@ function skfInputBytes(input: ArrayBuffer | Uint8Array) {
   return bytes;
 }
 
-async function readPackagedSkf(bytes: Uint8Array) {
+async function readPackagedSkf(bytes: Uint8Array, options: ImportSkfOptions = {}) {
   inspectZipBeforeExpansion(bytes);
   let files: ArchiveFiles;
   try {
@@ -1927,7 +1992,7 @@ async function readPackagedSkf(bytes: Uint8Array) {
   } catch {
     throw new Error("project.json is malformed");
   }
-  return { files, validated: await validateDocumentAndAssets(raw, files) };
+  return { files, validated: await validateDocumentAndAssets(raw, files, options) };
 }
 
 export async function inspectSkfProjectPackage(input: ArrayBuffer | Uint8Array): Promise<SkfProjectPackageSummary> {
@@ -1963,6 +2028,7 @@ export async function importSkfProject(input: ArrayBuffer | Uint8Array, options:
     throw new Error("This legacy .skf version is not supported");
   }
 
-  const { files, validated } = await readPackagedSkf(bytes);
-  return restoreV1(validated.document, validated.assetById, validated.stateById, files, options);
+  const { files, validated } = await readPackagedSkf(bytes, options);
+  const restored = await restoreV1(validated.document, validated.assetById, validated.stateById, files, options);
+  return { ...restored, ...(validated.importWarnings.length ? { importWarnings: validated.importWarnings } : {}) };
 }

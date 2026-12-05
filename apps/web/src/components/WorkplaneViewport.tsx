@@ -188,7 +188,7 @@ const SHAPE_KINDS = new Set<ShapeAsset["kind"]>([
   "port",
   "pulley", "hirth", "knurl",
   "curvedCone", "paraboloid",
-  "gridfinity", "hinge", "doubleCountersink", "finishingWasher", "flatSpring", "ruler", "loft", "vase", "tag", "qrCode",
+  "gridfinity", "hinge", "skadis", "latch", "doubleCountersink", "finishingWasher", "flatSpring", "ruler", "loft", "vase", "tag", "qrCode",
   "mesh",
 ]);
 const fontLoader = new FontLoader();
@@ -1234,7 +1234,7 @@ function shapeGeometrySignature(shape: WorkplaneShape): string {
   return JSON.stringify({
     kind: shape.kind,
     geometryRevision: shape.kind === "pyramid" ? 2 : undefined,
-    practicalRuntimeReady: ["gridfinity", "hinge", "ruler", "tag", "qrCode"].includes(shape.kind) ? practicalGeometryReady() : undefined,
+    practicalRuntimeReady: ["gridfinity", "hinge", "skadis", "latch", "ruler", "tag", "qrCode"].includes(shape.kind) ? practicalGeometryReady() : undefined,
     // Shape-specific edits must rebuild the rendered mesh as well as update
     // ruler topology; otherwise the shared geometry cache returns stale data.
     parametric: parametricShapeGeometryFields(shape),
@@ -8917,6 +8917,8 @@ function createShapeObject(
     case "curvedCone":
     case "paraboloid": addMesh(group, sharedShapeGeometry(geometryCacheKey, () => createCurvedPrimitiveGeometry({ ...shape, width, depth, height })), material, shape); break;
     case "gridfinity":
+    case "skadis":
+    case "latch":
     case "tag":
     case "qrCode":
     case "ruler":

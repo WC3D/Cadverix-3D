@@ -22,5 +22,7 @@ await mkdir(dest, { recursive: true });
 const entries = await readdir(src);
 const wanted = entries.filter((name) => name.endsWith(".js") || name.endsWith(".wasm"));
 await Promise.all(wanted.map((name) => cp(join(src, name), join(dest, name))));
+const notices = ["LICENSE-MIT", "LICENSE-APACHE", "LICENSE_LGPL_21.txt", "OCCT_LGPL_EXCEPTION.txt", "LICENSE_RAPIDJSON.txt", "SOURCE.txt"];
+await Promise.all(notices.map((name) => cp(join(src, "..", name), join(dest, name))));
 
-console.log(`[copy-occt-wasm] staged ${wanted.length} files into apps/web/public/occt/`);
+console.log(`[copy-occt-wasm] staged ${wanted.length} runtime files and ${notices.length} license/source notices into apps/web/public/occt/`);

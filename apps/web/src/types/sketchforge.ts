@@ -53,6 +53,8 @@ export type ShapeKind =
   | "paraboloid"
   | "gridfinity"
   | "hinge"
+  | "skadis"
+  | "latch"
   | "ring"
   | "wedge"
   | "polygon"
@@ -93,6 +95,12 @@ export type ThreadHandedness = "right" | "left";
 export type ThreadFamily = "metric" | "unc" | "unf" | "custom";
 
 export type EnclosureShapeFields = {
+  skadisClearance?: number;
+  skadisFillet?: number;
+  latchPart?: "both" | "pins" | "clip";
+  latchWidth?: number;
+  latchGrip?: number;
+  latchSpacing?: number;
   screwBossFastener?: "insert" | "selfTapping" | "custom";
   screwBossSize?: "M2" | "M2.5" | "M3" | "M4" | "M5";
   screwBossHole?: number;

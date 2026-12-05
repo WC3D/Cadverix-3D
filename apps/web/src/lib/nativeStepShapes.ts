@@ -15,11 +15,12 @@ import { flatSpringPath } from "@/lib/flatSpringGeometry";
 import { loftProfilePaths, vaseProfilePath } from "@/lib/profileGeneratorGeometry";
 import { dovetailOutlineForShape } from "@/lib/dovetailGeometry";
 import { piecePath, practicalShapePlan, roundedRectanglePath as roundedRectangle, type PracticalPiece } from "@/lib/practicalShapePlans";
+import { latchDimensions } from "@/lib/mountingGenerators";
 
 export const NATIVE_STEP_KINDS: ReadonlySet<WorkplaneShape["kind"]> = new Set([
   "curvedCone", "paraboloid", "screwBoss", "snapFit", "rib", "port", "pulley", "hirth", "knurl",
   "roundedBox", "ellipse", "slot", "tube", "ring", "counterbore", "countersink", "dovetail", "roundRoof", "halfSphere", "torus", "wedge", "roof",
-  "gridfinity", "hinge", "doubleCountersink", "finishingWasher", "flatSpring", "ruler", "loft", "vase", "tag", "qrCode",
+  "gridfinity", "hinge", "skadis", "latch", "doubleCountersink", "finishingWasher", "flatSpring", "ruler", "loft", "vase", "tag", "qrCode",
 ]);
 type Point3 = [number, number, number];
 
@@ -77,6 +78,9 @@ function uprightProfile(brep: Brep, path: THREE.Shape, height: number) {
 }
 function practicalCadPiece(brep: Brep, piece: PracticalPiece) {
   if (piece.kind === "planar") {
+    if (piece.axis === "x") {
+      return solid(brep, brep.unwrap(brep.extrude(profileFace(brep, piece.path, (p) => [piece.at[0] + piece.height, p.y + piece.at[1], p.x + piece.at[2]]), [-piece.height, 0, 0])));
+    }
     const map = (p: THREE.Vector2): Point3 => [p.x * piece.scale + piece.at[0], piece.at[1], -p.y * piece.scale + piece.at[2]];
     let face = profileFace(brep, piece.path, map);
     if (piece.path.holes.length) {
@@ -106,7 +110,12 @@ function practicalCadBody(brep: Brep, shape: WorkplaneShape) {
     if (plan.after?.length) body = solid(brep, brep.unwrap(brep.fuseAll([body, ...plan.after.map((piece) => practicalCadPiece(brep, piece))])));
     return body;
   });
-  return bodies.length === 1 ? bodies[0] : brep.compound(bodies);
+  const body = bodies.length === 1 ? bodies[0] : brep.compound(bodies);
+  if (shape.kind === "latch") {
+    const natural = latchDimensions(shape);
+    return brep.unwrap(brep.applyMatrix(body, { linear: [shape.width / natural.width, 0, 0, 0, shape.height / natural.height, 0, 0, 0, shape.depth / natural.depth], translation: [0, 0, 0] }));
+  }
+  return body;
 }
 
 // Exact planar crown clipped by an elliptical rim, adapted from Layerling hirthSolid.ts (AGPL-3.0, 17ccd2a1).
@@ -153,6 +162,8 @@ export function buildNativeStepShape(brep: Brep, shape: WorkplaneShape): Shape3D
   let body: Solid;
   switch (shape.kind) {
     case "gridfinity":
+    case "skadis":
+    case "latch":
     case "tag":
     case "qrCode":
     case "ruler":

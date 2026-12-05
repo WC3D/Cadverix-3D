@@ -1,5 +1,6 @@
 // Face-pattern math adapted from henmedia/layerling (AGPL-3.0), f3092321.
 import * as THREE from "three";
+import { GridWelder } from "@/lib/gridWeld";
 import type { PlacementWorkplane } from "@/lib/placementWorkplane";
 export type HolePatternSettings = { form: "round" | "square" | "rectangle" | "hexagon" | "slot"; size: number; height: number; spacing: number; margin: number; staggered: boolean; depth: number | null };
 export const DEFAULT_HOLE_PATTERN: HolePatternSettings = { form: "round", size: 3, height: 3, spacing: 6, margin: 2, staggered: false, depth: null };
@@ -52,9 +53,10 @@ export function faceHolePattern(mesh: PatternMesh, plane: PlacementWorkplane, se
     const values = [cross(points[face[0]], points[face[1]], point), cross(points[face[1]], points[face[2]], point), cross(points[face[2]], points[face[0]], point)];
     return values.every((n) => n >= -1e-7) || values.every((n) => n <= 1e-7);
   };
-  const key = (id: number) => { const p = points[id]; return `${Math.round(p.x * 1e5)},${Math.round(p.y * 1e5)}`; };
-  const connected = new Map<string, number[]>();
-  candidates.forEach((face, index) => face.forEach((id) => { const k = key(id); const entries = connected.get(k) ?? []; entries.push(index); connected.set(k, entries); }));
+  const welder = new GridWelder(points.length);
+  const pointIds = points.map((p) => welder.id(Math.round(p.x * 1e5), Math.round(p.y * 1e5), 0));
+  const connected: number[][] = [];
+  candidates.forEach((face, index) => face.forEach((id) => { (connected[pointIds[id]] ??= []).push(index); }));
   const first = candidates.findIndex((face) => containsTriangle({ x: 0, y: 0 }, face));
   if (first < 0) throw new Error("The picked point is not on a supported flat face");
   const picked = candidates[first];
@@ -65,12 +67,12 @@ export function faceHolePattern(mesh: PatternMesh, plane: PlacementWorkplane, se
     for (const point of points) point.distance = -point.distance;
   }
   const pending = [first], visited = new Set<number>();
-  while (pending.length) { const index = pending.pop()!; if (visited.has(index)) continue; visited.add(index); for (const id of candidates[index]) for (const next of connected.get(key(id)) ?? []) if (!visited.has(next)) pending.push(next); }
+  while (pending.length) { const index = pending.pop()!; if (visited.has(index)) continue; visited.add(index); for (const id of candidates[index]) for (const next of connected[pointIds[id]] ?? []) if (!visited.has(next)) pending.push(next); }
   const faces = [...visited].map((index) => candidates[index]);
   const edges = new Map<string, { a: Point; b: Point; uses: number }>();
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (const face of faces) for (let index = 0; index < 3; index++) {
-    const a = face[index], b = face[(index + 1) % 3], ka = key(a), kb = key(b), edgeKey = ka < kb ? `${ka}:${kb}` : `${kb}:${ka}`;
+    const a = face[index], b = face[(index + 1) % 3], ka = pointIds[a], kb = pointIds[b], edgeKey = ka < kb ? `${ka}:${kb}` : `${kb}:${ka}`;
     const edge = edges.get(edgeKey); if (edge) edge.uses++; else edges.set(edgeKey, { a: points[a], b: points[b], uses: 1 });
     minX = Math.min(minX, points[a].x); maxX = Math.max(maxX, points[a].x); minY = Math.min(minY, points[a].y); maxY = Math.max(maxY, points[a].y);
   }

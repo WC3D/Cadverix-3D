@@ -22,6 +22,12 @@ export type SketchSnapResult = {
   snap?: SketchSnapMatch;
 };
 
+export function sameSketchSnap(a: SketchSnapResult | null, b: SketchSnapResult | null) {
+  return a === b || Boolean(a && b && a.x === b.x && a.z === b.z
+    && a.snap?.kind === b.snap?.kind && a.snap?.label === b.snap?.label
+    && a.snap?.xGuide === b.snap?.xGuide && a.snap?.zGuide === b.snap?.zGuide);
+}
+
 type SketchSnapOptions = {
   precisionStep: number;
   gridStep: number;

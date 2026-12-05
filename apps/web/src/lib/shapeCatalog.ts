@@ -31,11 +31,14 @@ import { portPresetSize } from "@/lib/portGeometry";
 import { mechanicalShapeFields } from "@/lib/mechanicalShapeFields";
 import { normalizePulleyTeeth, pulleyFootprint, pulleySizedPatch } from "@/lib/pulleySettings";
 import { practicalShapeFields } from "@/lib/practicalShapeSettings";
+import { latchDimensions } from "@/lib/mountingGenerators";
 import type { ShapeAsset, ShapeCustomization, ShapeKind, WorkplaneShape } from "@/types/sketchforge";
 
 export type ToolbarShapeAsset = ShapeAsset & { menuIcon: string };
 
 export const toolbarShapeAssets: ToolbarShapeAsset[] = [
+  { id: "skadis", name: "Skådis hook", src: "assets/cadverix/shapes/skadis.svg", menuIcon: "assets/cadverix/shapes/skadis.svg", kind: "skadis", color: "#5f7f9a" },
+  { id: "latch", name: "Latch", src: "assets/cadverix/shapes/latch.svg", menuIcon: "assets/cadverix/shapes/latch.svg", kind: "latch", color: "#5c8aa8" },
   { id: "tag", name: "Name / icon tag", src: "assets/cadverix/shapes/tag.svg", menuIcon: "assets/cadverix/shapes/tag.svg", kind: "tag", color: "#438d83" },
   { id: "qr-code", name: "QR code", src: "assets/cadverix/shapes/qr-code.svg", menuIcon: "assets/cadverix/shapes/qr-code.svg", kind: "qrCode", color: "#777777" },
   { id: "loft", name: "Transition loft", src: "assets/cadverix/shapes/loft.svg", menuIcon: "assets/cadverix/shapes/loft.svg", kind: "loft", color: "#547caa" },
@@ -85,11 +88,13 @@ export const toolbarShapeAssets: ToolbarShapeAsset[] = [
   { id: "bent-tube", name: "Bent Tube", src: "assets/cadverix/shapes/bent-tube.svg", menuIcon: "assets/cadverix/shapes/bent-tube.svg", kind: "bentTube", color: "#3d91a8" },
 ];
 
-const GENERATOR_KINDS: ReadonlySet<ShapeKind> = new Set(["gear", "screw", "washer", "nut", "spring", "honeycomb", "bentTube", "screwBoss", "snapFit", "rib", "port", "pulley", "hirth", "knurl", "curvedCone", "paraboloid", "gridfinity", "hinge", "doubleCountersink", "finishingWasher", "flatSpring", "ruler", "loft", "vase", "tag", "qrCode"]);
+const GENERATOR_KINDS: ReadonlySet<ShapeKind> = new Set(["skadis", "latch", "gear", "screw", "washer", "nut", "spring", "honeycomb", "bentTube", "screwBoss", "snapFit", "rib", "port", "pulley", "hirth", "knurl", "curvedCone", "paraboloid", "gridfinity", "hinge", "doubleCountersink", "finishingWasher", "flatSpring", "ruler", "loft", "vase", "tag", "qrCode"]);
 export const toolbarBasicShapeAssets = toolbarShapeAssets.filter((asset) => !GENERATOR_KINDS.has(asset.kind));
 export const toolbarGeneratorAssets = toolbarShapeAssets.filter((asset) => GENERATOR_KINDS.has(asset.kind));
 
 export function shapeAssetDefaultDimensions(kind: ShapeKind) {
+  if (kind === "skadis") return { width: 30, depth: 12.4, height: 30 };
+  if (kind === "latch") return latchDimensions({});
   if (kind === "tag") return { width: 70, depth: 24, height: 3 };
   if (kind === "qrCode") return { width: 50, depth: 50, height: 3 };
   if (kind === "loft") return { width: 40, depth: 40, height: 30 };
@@ -135,6 +140,8 @@ export function shapeAssetDefaultDimensions(kind: ShapeKind) {
 }
 
 export function shapeAssetSpecialDefaults(kind: ShapeKind, dimensions = shapeAssetDefaultDimensions(kind)): ShapeCustomization {
+  if (kind === "skadis") return { skadisClearance: 0.2, skadisFillet: 1 };
+  if (kind === "latch") return { latchPart: "both", latchWidth: 12, latchGrip: 0.3 };
   if (kind === "tag") return { text: "NAME", tagIcon: "none" };
   if (kind === "qrCode") return { text: "https://example.com" };
   if (kind === "loft") return { loftBottom: "rectangle", loftTop: "round", loftTopWidth: 30, loftTopDepth: 30 };

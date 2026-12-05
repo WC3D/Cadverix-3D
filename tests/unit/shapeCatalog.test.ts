@@ -12,7 +12,7 @@ describe("shape catalog", () => {
   });
 
   it("separates procedural generators from basic shapes", () => {
-    expect(toolbarGeneratorAssets.map((asset) => asset.kind)).toEqual(["tag", "qrCode", "loft", "vase", "doubleCountersink", "finishingWasher", "flatSpring", "ruler", "gridfinity", "hinge", "curvedCone", "paraboloid", "pulley", "hirth", "knurl", "screwBoss", "snapFit", "rib", "port", "gear", "screw", "washer", "nut", "spring", "honeycomb", "bentTube"]);
+    expect(toolbarGeneratorAssets.map((asset) => asset.kind)).toEqual(["skadis", "latch", "tag", "qrCode", "loft", "vase", "doubleCountersink", "finishingWasher", "flatSpring", "ruler", "gridfinity", "hinge", "curvedCone", "paraboloid", "pulley", "hirth", "knurl", "screwBoss", "snapFit", "rib", "port", "gear", "screw", "washer", "nut", "spring", "honeycomb", "bentTube"]);
     expect(toolbarBasicShapeAssets.map((asset) => asset.kind)).not.toContain("gear");
     expect(toolbarBasicShapeAssets.map((asset) => asset.kind)).not.toContain("screw");
   });

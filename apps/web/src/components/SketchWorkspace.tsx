@@ -20,7 +20,7 @@ import { rectFromPoints } from "@/lib/sketchRectangles";
 import { polygonFromPoints } from "@/lib/sketchPolygons";
 import { cadSketchSelectableRegions } from "@/lib/sketchCadProfile";
 import { sketchDimensionAnchorCandidates, sketchDimensionAnchorKey, sketchDimensionAnchorPoint, sketchDistanceDimensionValue, type SketchDimensionAnchorCandidate } from "@/lib/sketchDimensions";
-import { dedupeSketchSnapCandidates, snapSketchPoint, type SketchSnapCandidate, type SketchSnapResult } from "@/lib/sketchSnapping";
+import { dedupeSketchSnapCandidates, sameSketchSnap, snapSketchPoint, type SketchSnapCandidate, type SketchSnapResult } from "@/lib/sketchSnapping";
 import { translateSketchPoints } from "@/lib/sketchTransforms";
 import { inspectSketchEndpoints, SKETCH_REPAIR_GAP_LIMIT } from "@/lib/sketchRepair";
 import { DEFAULT_SNAP_GRID, DEFAULT_WORKPLANE_WORKSPACE, normalizeSnapGrid, normalizeWorkspaceSettings } from "@/lib/workplaneSettings";
@@ -877,8 +877,8 @@ export function SketchWorkspace({
       ? pointerAction.kind === "bezier" || pointerAction.kind === "move-point" || pointerAction.kind === "move-center" || pointerAction.kind === "move-handle"
       : tool !== "select";
     const point = pointFromEvent(event, magnetic);
-    setHover(point);
-    if (point && pointerAction) setPointerAction({ ...pointerAction, current: point });
+    setHover((current) => sameSketchSnap(current, point) ? current : point);
+    if (point && pointerAction && !sameSketchSnap(pointerAction.current, point)) setPointerAction({ ...pointerAction, current: point });
   };
 
   const finishPointerAction = (event: ReactPointerEvent<SVGSVGElement>) => {

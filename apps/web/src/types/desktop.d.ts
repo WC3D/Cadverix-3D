@@ -5,6 +5,7 @@ type CadverixDesktopUpdateResult = {
   latestVersion: string | null;
   updateAvailable: boolean;
   downloaded: boolean;
+  manualDownload?: boolean;
   checkedAt: string;
   error?: string;
 };
