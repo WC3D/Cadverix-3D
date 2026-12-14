@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { FontLoader, type FontData } from "three/examples/jsm/loaders/FontLoader.js";
-import fontData from "three/examples/fonts/droid/droid_sans_bold.typeface.json";
+import fontData from "@/fonts/droid/droid_sans_bold.typeface.json";
 import qrcode from "qrcode-generator";
 import type { WorkplaneShape } from "@/types/sketchforge";
 import type { PracticalBody, ProfilePiece } from "@/lib/practicalShapePlans";

@@ -1,7 +1,7 @@
 {
   "name": "cadverix-3d",
   "productName": "Cadverix 3D",
-  "version": "1.40.3",
+  "version": "1.40.4",
   "private": true,
   "description": "A local-first 3D design editor.",
   "author": {
@@ -15,7 +15,6 @@
     "node": ">=24"
   },
   "scripts": {
-    "postinstall": "node patches/apply.mjs",
     "copy:occt": "node scripts/copy-occt-wasm.mjs",
     "brand:icons": "node scripts/generate-brand-icons.mjs",
     "printers:sync": "node scripts/sync-printer-presets.mjs",
@@ -47,55 +46,59 @@
     "mcp:sketchforge": "node scripts/cadverix-mcp-server.mjs"
   },
   "dependencies": {
-    "@tailwindcss/postcss": "^4.1.8",
-    "@types/three": "^0.184.1",
-    "brepjs": "20.29.0",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/three": "^0.187.0",
+    "brepjs": "20.32.2",
     "clsx": "^2.1.1",
-    "electron-updater": "^6.8.9",
-    "fflate": "^0.8.3",
-    "lucide-react": "^0.511.0",
-    "manifold-3d": "^3.5.1",
-    "next": "^16.4.5",
-    "node-gyp": "^12.4.0",
-    "occt-wasm": "5.24.1",
+    "electron-updater": "^6.8.11",
+    "fflate": "^0.8.4",
+    "lucide-react": "^1.91.0",
+    "manifold-3d": "^4.0.0",
+    "next": "^16.5.1",
+    "node-gyp": "^13.2.0",
+    "occt-wasm": "5.27.0",
     "polygon-clipping": "^0.15.7",
     "qrcode-generator": "2.0.4",
     "react": "^19.1.0",
-    "react-colorful": "^5.8.0",
+    "react-colorful": "^5.9.0",
     "react-dom": "^19.1.0",
     "rebuild": "^0.1.2",
-    "tailwind-merge": "^3.3.0",
-    "tailwindcss": "^4.1.8",
-    "three": "^0.184.0",
-    "three-bvh-csg": "^0.0.18",
-    "three-mesh-bvh": "^0.9.13"
+    "tailwind-merge": "^3.7.3",
+    "tailwindcss": "^4.3.5",
+    "three": "^0.187.0",
+    "three-bvh-csg": "^0.0.19",
+    "three-mesh-bvh": "^0.10.1"
   },
   "devDependencies": {
-    "@playwright/test": "^1.63.0",
-    "@types/node": "^22.15.18",
-    "@types/react": "^19.1.4",
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.1.5",
-    "electron": "^43.4.0",
-    "electron-builder": "^26.15.3",
-    "js-yaml": "^4.3.2",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "js-yaml": "^5.6.0",
     "jsqr": "1.4.0",
-    "typescript": "^5.8.3",
-    "vitest": "^4.1.11",
-    "wrangler": "4.171.0"
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "wrangler": "4.173.1"
   },
   "overrides": {
+    "@electron/asar": "4.3.4",
+    "minimatch@>=7 <11.0.8": "11.0.12",
+    "rimraf@2": {
+      "glob": "14.0.9"
+    },
     "@electron/get": "5.1.0",
     "undici": "8.14.1",
-    "tar": "8.1.6",
-    "sharp": "0.35.5",
+    "tar": "8.1.8",
+    "sharp": "0.35.6",
     "next": {
-      "postcss": "8.5.23"
-    },
-    "tar@<8.1.6": "8.1.6",
-    "undici@<= 8.14.1": " 8.14.1"
+      "postcss": "8.5.35"
+    }
   },
   "allowScripts": {
-    "node-gyp@12.4.0": true,
+    "node-gyp@13.2.0": true,
     "electron-winstaller@5.4.0": false,
     "fsevents@2.3.3": false
   }

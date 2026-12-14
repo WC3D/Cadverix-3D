@@ -20,9 +20,8 @@ self.onmessage = async (event: MessageEvent<SolidModifierRequest>) => {
     const solids: ManifoldSolid[] = [], holes: ManifoldSolid[] = [];
     for (const part of parts) {
       if (!part.positions || !part.indices) throw new Error("Modifier requires mesh data");
-      const mesh = new runtime.Mesh({ numProp: 3, vertProperties: part.positions, triVerts: part.indices, tolerance: 1e-5 });
-      mesh.merge();
-      const solid = keep(runtime.Manifold.ofMesh(mesh));
+      const mesh = new runtime.Mesh({ numProp: 3, vertProperties: part.positions, triVerts: part.indices }).merge(1e-5);
+      const solid = keep(new runtime.Manifold(mesh));
       if (solid.status() !== "NoError" || solid.isEmpty()) throw new Error("The selected mesh is not a closed solid. Repair it first.");
       (part.hole ? holes : solids).push(solid);
     }

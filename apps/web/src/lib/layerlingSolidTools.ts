@@ -10,7 +10,7 @@ export function polygonArea(loop: readonly (readonly number[])[]) {
   return loop.reduce((sum, p, i) => { const q = loop[(i + 1) % loop.length]; return sum + p[0] * q[1] - q[0] * p[1]; }, 0) / 2;
 }
 function filled(runtime: ManifoldToplevel, section: CrossSection) {
-  return new runtime.CrossSection(section.toPolygons().filter((loop) => polygonArea(loop) > 0), "Positive");
+  return new runtime.CrossSection(section.toPolygons().filter((loop) => polygonArea(loop) > 0));
 }
 
 export function lidForSolid(runtime: ManifoldToplevel, body: ManifoldSolid, options: LidOptions) {
@@ -186,9 +186,8 @@ export function textureSolid(runtime: ManifoldToplevel, body: ManifoldSolid, o: 
       const distance = o.depth * weight * (o.direction === "inward" ? -pattern : o.direction === "outward" ? pattern : pattern * 2 - 1);
       positions.set([x + nx / length * distance, y + ny / length * distance, z + nz / length * distance], i * 3);
     }
-    const output = new runtime.Mesh({ numProp: 3, vertProperties: positions, triVerts: indices, tolerance: 1e-5 });
-    output.merge();
-    const result = runtime.Manifold.ofMesh(output);
+    const output = new runtime.Mesh({ numProp: 3, vertProperties: positions, triVerts: indices }).merge(1e-5);
+    const result = new runtime.Manifold(output);
     if (result.status() !== "NoError" || result.isEmpty()) { result.delete(); throw new Error("Texture did not produce a closed mesh; reduce depth"); }
     return result;
   } finally { new Set(made).forEach((value) => value.delete()); }

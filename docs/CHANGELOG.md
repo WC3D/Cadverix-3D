@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.40.4
+
+- Updated desktop packaging dependencies to address the remaining glob and minimatch security alerts.
+- Upgraded Electron, Next.js, Three.js, Manifold, OCCT and the development tools. Preserved the existing text fonts and sketch fill rules.
+- Removed the local BVH compatibility patch now included upstream.
+
 ## 1.40.3
 
 - Replaced macOS automatic updates with manual downloads from the latest GitHub release, avoiding missing updater-manifest errors for unsigned builds.

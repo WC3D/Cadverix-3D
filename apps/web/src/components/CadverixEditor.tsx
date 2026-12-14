@@ -12,12 +12,12 @@ import * as THREE from "three";
 import { TextGeometry } from "three/examples/jsm/geometries/TextGeometry.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { FontLoader, type Font, type FontData } from "three/examples/jsm/loaders/FontLoader.js";
-import droidMonoFontJson from "three/examples/fonts/droid/droid_sans_mono_regular.typeface.json";
-import droidSansBoldFontJson from "three/examples/fonts/droid/droid_sans_bold.typeface.json";
-import droidSerifBoldFontJson from "three/examples/fonts/droid/droid_serif_bold.typeface.json";
-import gentilisBoldFontJson from "three/examples/fonts/gentilis_bold.typeface.json";
-import helvetikerBoldFontJson from "three/examples/fonts/helvetiker_bold.typeface.json";
-import optimerBoldFontJson from "three/examples/fonts/optimer_bold.typeface.json";
+import droidMonoFontJson from "@/fonts/droid/droid_sans_mono_regular.typeface.json";
+import droidSansBoldFontJson from "@/fonts/droid/droid_sans_bold.typeface.json";
+import droidSerifBoldFontJson from "@/fonts/droid/droid_serif_bold.typeface.json";
+import gentilisBoldFontJson from "@/fonts/gentilis_bold.typeface.json";
+import helvetikerBoldFontJson from "@/fonts/helvetiker_bold.typeface.json";
+import optimerBoldFontJson from "@/fonts/optimer_bold.typeface.json";
 import type { AppThemePreference, ResolvedAppTheme } from "@/lib/appTheme";
 import type { ChallengeTutorialId } from "@/lib/challenges";
 import { manifoldModuleSource } from "@/generated/manifoldModuleSource";
@@ -694,7 +694,7 @@ async function shapeFromResolvedSketchProfile(
   const runtime = await getManifoldRuntime();
   const disposable: unknown[] = [];
   try {
-    const section = new runtime.CrossSection(polygons, "EvenOdd");
+    const section = runtime.CrossSection.evenOdd(polygons);
     disposable.push(section);
     const coordinateScale = polygons.reduce(
       (largest, polygon) => polygon.reduce((polygonLargest, point) => Math.max(polygonLargest, Math.abs(point[0]), Math.abs(point[1])), largest),
@@ -4749,9 +4749,7 @@ function meshDataToManifoldMesh(runtime: ManifoldToplevel, mesh: MeshData) {
     numProp: 3,
     vertProperties,
     triVerts,
-    tolerance: 0.0001,
-  });
-  manifoldMesh.merge();
+  }).merge(0.0001);
   return manifoldMesh;
 }
 
@@ -4862,7 +4860,7 @@ function shapeToManifoldSolid(runtime: ManifoldToplevel, shape: WorkplaneShape, 
 
   const mesh = meshDataToManifoldMesh(runtime, meshForShape(shape));
   try {
-    return runtime.Manifold.ofMesh(mesh);
+    return new runtime.Manifold(mesh);
   } finally {
     disposeManifold(mesh);
   }
@@ -5016,7 +5014,7 @@ async function splitMeshByPlane(
     const manifoldMesh = meshDataToManifoldMesh(runtime, sourceMesh);
     let solid: ManifoldSolid;
     try {
-      solid = runtime.Manifold.ofMesh(manifoldMesh);
+      solid = new runtime.Manifold(manifoldMesh);
     } finally {
       disposeManifold(manifoldMesh);
     }

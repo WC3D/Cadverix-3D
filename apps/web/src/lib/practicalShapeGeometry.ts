@@ -56,8 +56,7 @@ export function createPracticalShapeGeometry(shape: WorkplaneShape, runtime = ge
     const geometry = pieceGeometry(piece);
     try {
       const p = geometry.getAttribute("position"), indices = geometry.index ? new Uint32Array(geometry.index.array) : Uint32Array.from({ length: p.count }, (_, i) => i);
-      const mesh = new runtime.Mesh({ numProp: 3, vertProperties: new Float32Array(p.array), triVerts: indices, tolerance: 1e-6 });
-      mesh.merge(); return keep(runtime.Manifold.ofMesh(mesh));
+      const mesh = new runtime.Mesh({ numProp: 3, vertProperties: new Float32Array(p.array), triVerts: indices }).merge(1e-6); return keep(new runtime.Manifold(mesh));
     } finally { geometry.dispose(); }
   };
   try {

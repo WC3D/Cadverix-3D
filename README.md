@@ -19,7 +19,7 @@
     <a href="https://github.com/WC3D/Cadverix-3D/stargazers"><img alt="Star Cadverix 3D on GitHub" src="https://img.shields.io/github/stars/WC3D/Cadverix-3D?style=flat&logo=github"></a>
     <a href="https://github.com/sponsors/Formsmith746"><img alt="Sponsor upstream contributors on GitHub" src="https://img.shields.io/badge/GitHub-Sponsor-ea4aaa?logo=githubsponsors&logoColor=white"></a>
     <img alt="Local first" src="https://img.shields.io/badge/local--first-no%20account-0ea5e9">
-    <img alt="Version v1.40.3" src="https://img.shields.io/badge/version-v1.40.3-2563eb">
+    <img alt="Version v1.40.4" src="https://img.shields.io/badge/version-v1.40.4-2563eb">
     <a href="docs/MOBILE_ALPHA.md"><img alt="Mobile support: alpha" src="https://img.shields.io/badge/mobile-alpha-f59e0b"></a>
   </p>
 </div>
@@ -227,9 +227,9 @@ Cadverix 3D is local-first. Private projects stay in each user's browser storage
 
 Desktop packaging supports a Windows x64 installer, macOS Intel/Apple Silicon DMGs, and Linux AppImages. Download the matching asset from [GitHub Releases](https://github.com/WC3D/Cadverix-3D/releases).
 
-The source version is **1.40.3**. Desktop installers are built and published by the
+The source version is **1.40.4**. Desktop installers are built and published by the
 Desktop Release workflow when the matching version tag is pushed. Download
-[version 1.40.3](https://github.com/WC3D/Cadverix-3D/releases/tag/v1.40.3) from GitHub Releases once the workflow completes. The previously documented **1.0.15** packages have local build copies in `dist/desktop/`; see the
+[version 1.40.4](https://github.com/WC3D/Cadverix-3D/releases/tag/v1.40.4) from GitHub Releases once the workflow completes. The previously documented **1.0.15** packages have local build copies in `dist/desktop/`; see the
 [build notes](docs/RELEASE_1.0.15.md) for filenames, checksums, signing status,
 and verification. Building locally does not automatically publish a release.
 
@@ -487,7 +487,7 @@ npm install
 npm run dev
 ```
 
-Installation automatically applies the compatibility patches in [`patches/`](patches/README.md), including the updated BVH option used by the CSG dependency. Docker builds apply the same patches.
+See the [dependency overrides](patches/README.md) for desktop packaging details.
 
 If you use nvm, first run `nvm install` and `nvm use` in the project folder. The included `.nvmrc` selects Node 24. Older Node versions report an `EBADENGINE` warning for `brepjs`.
 

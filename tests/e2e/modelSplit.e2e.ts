@@ -30,10 +30,8 @@ describe("model split topology (real Manifold kernel)", () => {
       numProp: 3,
       vertProperties: new Float32Array(vertProperties),
       triVerts: new Uint32Array(triVerts),
-      tolerance: 0.0001,
-    });
-    aggregateMesh.merge();
-    const aggregate = runtime.Manifold.ofMesh(aggregateMesh);
+    }).merge(0.0001);
+    const aggregate = new runtime.Manifold(aggregateMesh);
     created.push(aggregate);
     const aggregateComponents = aggregate.decompose();
     created.push(...aggregateComponents);
@@ -67,10 +65,8 @@ describe("model split topology (real Manifold kernel)", () => {
       numProp: 3,
       vertProperties: new Float32Array(flattenedPositions),
       triVerts: new Uint32Array(flattenedPositions.length / 3).map((_, index) => index),
-      tolerance: 0.0001,
-    });
-    flattenedMesh.merge();
-    const restoredHalf = runtime.Manifold.ofMesh(flattenedMesh);
+    }).merge(0.0001);
+    const restoredHalf = new runtime.Manifold(flattenedMesh);
     created.push(restoredHalf);
     const restoredNormalized = unionSplitManifoldComponents(runtime, restoredHalf);
     created.push(...restoredNormalized.created);
@@ -107,10 +103,8 @@ describe("model split topology (real Manifold kernel)", () => {
       numProp: 3,
       vertProperties: new Float32Array(vertProperties),
       triVerts: new Uint32Array(triVerts),
-      tolerance: 0.0001,
-    });
-    aggregateMesh.merge();
-    const aggregate = runtime.Manifold.ofMesh(aggregateMesh);
+    }).merge(0.0001);
+    const aggregate = new runtime.Manifold(aggregateMesh);
     created.push(aggregate);
 
     const normalized = unionSplitManifoldComponents(runtime, aggregate);

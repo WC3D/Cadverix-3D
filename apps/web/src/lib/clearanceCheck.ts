@@ -41,7 +41,7 @@ function separateParts(runtime: ManifoldToplevel, solid: ManifoldSolid, created:
       for (let i = 0; i < mesh.triVerts.length; i++) indices[indexOffset + i] = mesh.triVerts[i] + vertexOffset;
       vertexOffset += mesh.numVert; indexOffset += mesh.triVerts.length;
     }
-    const whole = runtime.Manifold.ofMesh(new runtime.Mesh({ numProp: 3, vertProperties: positions, triVerts: indices }));
+    const whole = new runtime.Manifold(new runtime.Mesh({ numProp: 3, vertProperties: positions, triVerts: indices }));
     created.push(whole);
     return whole;
   });
@@ -73,9 +73,8 @@ export function checkClearanceMeshes(runtime: ManifoldToplevel, meshes: Clearanc
         if (input.error) throw new Error(input.error);
         const { positions, indices } = input;
         if (!(positions instanceof Float32Array) || !(indices instanceof Uint32Array) || positions.length < 9 || positions.length % 3 || indices.length < 12 || indices.length % 3 || !positions.every(Number.isFinite) || !indices.every((index) => index < positions.length / 3)) throw new Error("Invalid or empty mesh data");
-        const mesh = new runtime.Mesh({ numProp: 3, vertProperties: positions, triVerts: indices, tolerance: 1e-5 });
-        mesh.merge();
-        const solid = runtime.Manifold.ofMesh(mesh);
+        const mesh = new runtime.Mesh({ numProp: 3, vertProperties: positions, triVerts: indices }).merge(1e-5);
+        const solid = new runtime.Manifold(mesh);
         created.push(solid);
         if (solid.status() !== "NoError" || solid.isEmpty() || !(solid.volume() > 0)) throw new Error("Not a valid closed solid; repair the mesh first");
         const pieces = splitParts ? separateParts(runtime, solid, created) : [solid];

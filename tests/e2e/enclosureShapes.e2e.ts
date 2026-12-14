@@ -16,9 +16,8 @@ describe("enclosure shape geometry against the real boolean kernel", () => {
   function solid(shape: WorkplaneShape) {
     const geometry = createEnclosureGeometry(shape), position = geometry.getAttribute("position");
     expect(Array.from(position.array).every(Number.isFinite)).toBe(true);
-    const mesh = new runtime.Mesh({ numProp: 3, vertProperties: new Float32Array(position.array), triVerts: geometry.index ? new Uint32Array(geometry.index.array) : Uint32Array.from({ length: position.count }, (_, index) => index), tolerance: 1e-6 });
-    mesh.merge();
-    const result = keep(runtime.Manifold.ofMesh(mesh));
+    const mesh = new runtime.Mesh({ numProp: 3, vertProperties: new Float32Array(position.array), triVerts: geometry.index ? new Uint32Array(geometry.index.array) : Uint32Array.from({ length: position.count }, (_, index) => index) }).merge(1e-6);
+    const result = keep(new runtime.Manifold(mesh));
     geometry.dispose();
     expect(result.status()).toBe("NoError");
     expect(result.volume()).toBeGreaterThan(0);

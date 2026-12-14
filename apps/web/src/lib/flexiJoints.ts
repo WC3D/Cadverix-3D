@@ -45,7 +45,7 @@ export function articulateSolid(runtime: ManifoldToplevel, body: ManifoldSolid, 
     const alongUp = keep(local.transform([0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1]));
     const bounds = local.boundingBox(), length = bounds.max[0] - bounds.min[0], width = bounds.max[1] - bounds.min[1];
     const low = bounds.min[2] - 1, high = bounds.max[2] + 1, far = 4 * Math.hypot(length, width, high - low) + 20;
-    const rect = (x0: number, y0: number, x1: number, y1: number) => keep(runtime.CrossSection.ofPolygons([[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]]));
+    const rect = (x0: number, y0: number, x1: number, y1: number) => keep(new runtime.CrossSection([[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]]));
     const siteAt = (u: number) => {
       const section = keep(alongUp.slice(u)), pieces = section.decompose(); made.push(...pieces);
       const piece = pieces.sort((a, b) => b.area() - a.area())[0];
@@ -94,12 +94,12 @@ export function articulateSolid(runtime: ManifoldToplevel, body: ManifoldSolid, 
       if (options.joints || count <= 1) throw new Error("Joints are too close; reduce the count or diameter");
       count--;
     }
-    const prism = (polygon: [number, number][]) => keep(keep(keep(runtime.CrossSection.ofPolygons([polygon])).extrude(high - low)).translate([0, 0, low]));
+    const prism = (polygon: [number, number][]) => keep(keep(keep(new runtime.CrossSection([polygon])).extrude(high - low)).translate([0, 0, low]));
     const column = (p: Joint, grow: number) => {
       const base = p.bottom + 0.4, crown = p.top - 0.4;
       const outline: [number, number][] = [[0, low], [p.foot + grow, low], [p.foot + grow, base], [p.knuckle + grow, base + p.bulge], [p.knuckle + grow, crown - p.bulge], [p.foot + grow, crown], [p.foot + grow, high], [0, high]];
       const points = outline.filter((point, i) => !i || Math.hypot(point[0] - outline[i - 1][0], point[1] - outline[i - 1][1]) > 1e-9);
-      return keep(keep(keep(runtime.CrossSection.ofPolygons([points])).revolve(Math.max(32, Math.min(128, Math.ceil(2 * Math.PI * (p.knuckle + grow) / 0.5))))).translate([p.u, p.v, 0]));
+      return keep(keep(keep(new runtime.CrossSection([points])).revolve(Math.max(32, Math.min(128, Math.ceil(2 * Math.PI * (p.knuckle + grow) / 0.5))))).translate([p.u, p.v, 0]));
     };
     const sides = plans.map((p) => {
       const sector = (u: number, v: number, middle: number, spread: number, reach: number) => {

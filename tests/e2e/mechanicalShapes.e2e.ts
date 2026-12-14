@@ -20,8 +20,7 @@ describe("mechanical meshes against the real kernel", () => {
     const p = geometry.getAttribute("position");
     expect(Array.from(p.array).every(Number.isFinite)).toBe(true);
     expect(p.count / 3).toBeLessThan(125_000);
-    const mesh = new runtime.Mesh({ numProp: 3, vertProperties: new Float32Array(p.array), triVerts: geometry.index ? new Uint32Array(geometry.index.array) : Uint32Array.from({ length: p.count }, (_, i) => i), tolerance: 1e-5 });
-    mesh.merge(); const result = keep(runtime.Manifold.ofMesh(mesh)); geometry.dispose();
+    const mesh = new runtime.Mesh({ numProp: 3, vertProperties: new Float32Array(p.array), triVerts: geometry.index ? new Uint32Array(geometry.index.array) : Uint32Array.from({ length: p.count }, (_, i) => i) }).merge(1e-5); const result = keep(new runtime.Manifold(mesh)); geometry.dispose();
     expect(result.status()).toBe("NoError"); expect(result.volume()).toBeGreaterThan(0); return result;
   }
   it.each([10, 20, 60, 200])("makes a closed %s-tooth GT2 pulley at its natural dimensions", (teeth) => {

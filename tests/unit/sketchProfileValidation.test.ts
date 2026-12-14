@@ -39,12 +39,12 @@ describe("sketch profile validation", () => {
   it("resolves a bow-tie into valid even-odd regions that can be extruded", async () => {
     const runtime = await manifoldModule();
     runtime.setup();
-    const section = new runtime.CrossSection([[
+    const section = runtime.CrossSection.evenOdd([[
       [-18.5, -5],
       [18.5, -5],
       [-15.5, 5],
       [15.5, 5],
-    ]], "EvenOdd");
+    ]]);
     const solid = section.extrude(10);
     try {
       expect(section.toPolygons()).toHaveLength(2);

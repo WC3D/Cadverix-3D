@@ -27,8 +27,7 @@ describe("Gridfinity and print-in-place hinge kernels", () => {
   function solid(shape: WorkplaneShape) {
     const geometry = createPracticalShapeGeometry(shape, runtime), p = geometry.getAttribute("position");
     expect(Array.from(p.array).every(Number.isFinite)).toBe(true);
-    const mesh = new runtime.Mesh({ numProp: 3, vertProperties: new Float32Array(p.array), triVerts: geometry.index ? new Uint32Array(geometry.index.array) : Uint32Array.from({ length: p.count }, (_, i) => i), tolerance: 1e-5 });
-    mesh.merge(); const result = keep(runtime.Manifold.ofMesh(mesh)); geometry.dispose();
+    const mesh = new runtime.Mesh({ numProp: 3, vertProperties: new Float32Array(p.array), triVerts: geometry.index ? new Uint32Array(geometry.index.array) : Uint32Array.from({ length: p.count }, (_, i) => i) }).merge(1e-5); const result = keep(new runtime.Manifold(mesh)); geometry.dispose();
     expect(result.status()).toBe("NoError"); expect(result.volume()).toBeGreaterThan(0); return result;
   }
   it.each([

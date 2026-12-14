@@ -29,8 +29,7 @@ describe("small generators and advanced profiles", () => {
   beforeAll(async () => { runtime = await Module(); runtime.setup(); });
   function checkedVolume(geometry: BufferGeometry) {
     try {
-      const p = geometry.getAttribute("position"), mesh = new runtime.Mesh({ numProp: 3, vertProperties: new Float32Array(p.array), triVerts: geometry.index ? new Uint32Array(geometry.index.array) : Uint32Array.from({ length: p.count }, (_, i) => i), tolerance: 1e-5 });
-      mesh.merge(); const solid = runtime.Manifold.ofMesh(mesh);
+      const p = geometry.getAttribute("position"), mesh = new runtime.Mesh({ numProp: 3, vertProperties: new Float32Array(p.array), triVerts: geometry.index ? new Uint32Array(geometry.index.array) : Uint32Array.from({ length: p.count }, (_, i) => i) }).merge(1e-5); const solid = new runtime.Manifold(mesh);
       try { expect(solid.status()).toBe("NoError"); expect(solid.volume()).toBeGreaterThan(0); return solid.volume(); } finally { solid.delete(); }
     } finally { geometry.dispose(); }
   }

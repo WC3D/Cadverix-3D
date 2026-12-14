@@ -199,7 +199,7 @@ export function buildSketchRevolveMesh(runtime: ManifoldToplevel, profile: Sketc
   if (polygons.length === 0) throw new Error("Draw at least one closed profile on the left side of the revolve axis");
   const disposable: unknown[] = [];
   try {
-    const section = new runtime.CrossSection(polygons, "EvenOdd");
+    const section = runtime.CrossSection.evenOdd(polygons);
     disposable.push(section);
     const scale = polygons.reduce((largest, polygon) => polygon.reduce((current, point) => Math.max(current, Math.abs(point[0]), Math.abs(point[1])), largest), 1);
     const simplified = section.simplify(Math.max(1e-7, scale * 1e-8));

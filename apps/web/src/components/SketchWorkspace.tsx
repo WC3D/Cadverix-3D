@@ -421,7 +421,7 @@ export function importedMeshFootprint(shape: WorkplaneShape, runtime: ManifoldTo
       triangles.push(area < 0 ? triangle.reverse() : triangle);
     }
     if (!triangles.length) return null;
-    const section = new runtime.CrossSection(triangles, "Positive");
+    const section = new runtime.CrossSection(triangles);
     try {
       const outline = section.simplify();
       try {

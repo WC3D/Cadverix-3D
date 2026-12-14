@@ -25,9 +25,7 @@ Selected algorithms were adapted from Layerling through `c1ffa83c7177`
   Mesh reconstruction releases intermediate handles; preview checkpoints reclaim
   temporary geometry while retaining the prepared body and edges.
 
-Preview cleanup uses the kernel checkpoint API. The subsequent dependency upgrade
-pins `occt-wasm` 5.24.1 and `brepjs` 20.29.0, the versions available through the
-configured registry (`brepjs` 20.30.1 returned 404). Project formats and modeling
+Preview cleanup uses the kernel checkpoint API. Project formats and modeling
 limits are unchanged. Upstream's multilingual
 release-history lazy loading and speedups for generators with different local
 implementations were not imported.
@@ -252,7 +250,7 @@ CAD B-Rep still uses the existing exact-body exporter. Snap-fit hook/catch/both
 remain editable and export without fusing separate parts. LYL flips the snap
 hook's local Z mirror on write and read to preserve its facing direction.
 
-The kernel is pinned to `occt-wasm 5.24.1` with compatible `brepjs 20.29.0`.
+The kernel is pinned to `occt-wasm 5.27.0` with compatible `brepjs 20.32.2`.
 Runtime staging includes the package's license notices, OCCT LGPL exception
 and `SOURCE.txt` source/build pointer beside the WASM.
 This replaces the old kernel that corrupted affine bodies during BREP/STEP

@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import ts from "typescript";
+import { transformSync } from "esbuild";
 import * as occt from "occt-wasm";
 import * as runtime from "@/lib/cadModifierRuntime";
 import * as groups from "@/lib/cadModifierGroups";
@@ -18,7 +18,7 @@ export function cadModifierWorker(initialize: () => Promise<occt.OcctKernel>) {
   };
   const dependencies: Record<string, unknown> = {
     "occt-wasm": { ...occt, OcctKernel: class { constructor(raw: occt.OcctKernel) { return raw; } } },
-    "/occt/occt-wasm.js": { default: initialize },
+    "/occt/occt-wasm.js": { __esModule: true, default: initialize },
     "@/lib/cadModifierRuntime": runtime,
     "@/lib/cadModifierGroups": groups,
     "@/lib/cadPlanarRim": rim,
@@ -27,10 +27,10 @@ export function cadModifierWorker(initialize: () => Promise<occt.OcctKernel>) {
     "@/lib/layerlingModifierTypes": modifierTypes,
   };
   const source = readFileSync(new URL("../../apps/web/src/workers/cadModifier.worker.ts", import.meta.url), "utf8");
-  const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-  new Function("require", "self", "exports", code)((name: string) => {
+  const { code } = transformSync(source, { loader: "ts", format: "cjs", supported: { "dynamic-import": false } });
+  new Function("require", "self", "module", code)((name: string) => {
     if (!(name in dependencies)) throw new Error(`Unexpected worker import: ${name}`);
     return dependencies[name];
-  }, self, {});
+  }, self, { exports: {} });
   return { messages, send: (data: CadModifierWorkerRequest) => self.onmessage({ data }) };
 }

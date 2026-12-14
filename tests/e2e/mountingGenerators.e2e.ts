@@ -30,12 +30,11 @@ const stretched = part("latch");
 cases.push({ ...stretched, width: stretched.width * 1.4, depth: stretched.depth * 0.9, height: stretched.height * 0.7 });
 it.each(cases.map((s, i) => [i, s] as const))("makes printable mesh and matching native CAD for mounting case %s", async (_, shape) => {
   const geometry = createPracticalShapeGeometry(shape, runtime);
-  let meshSolid: ReturnType<ManifoldToplevel["Manifold"]["ofMesh"]> | undefined;
+  let meshSolid: InstanceType<ManifoldToplevel["Manifold"]> | undefined;
   try {
     const p = geometry.getAttribute("position");
-    const mesh = new runtime.Mesh({ numProp: 3, vertProperties: new Float32Array(p.array), triVerts: geometry.index ? new Uint32Array(geometry.index.array) : Uint32Array.from({ length: p.count }, (_, i) => i), tolerance: 1e-5 });
-    mesh.merge();
-    meshSolid = runtime.Manifold.ofMesh(mesh);
+    const mesh = new runtime.Mesh({ numProp: 3, vertProperties: new Float32Array(p.array), triVerts: geometry.index ? new Uint32Array(geometry.index.array) : Uint32Array.from({ length: p.count }, (_, i) => i) }).merge(1e-5);
+    meshSolid = new runtime.Manifold(mesh);
     expect(meshSolid.status()).toBe("NoError");
     expect(meshSolid.volume()).toBeGreaterThan(0);
     const components = meshSolid.decompose();

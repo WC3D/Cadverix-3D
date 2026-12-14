@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { FontLoader } from "three/examples/jsm/loaders/FontLoader.js";
 import { TextGeometry } from "three/examples/jsm/geometries/TextGeometry.js";
-import fontJson from "three/examples/fonts/helvetiker_bold.typeface.json";
+import fontJson from "@/fonts/helvetiker_bold.typeface.json";
 import { fitTextGeometry } from "@/lib/textGeometry";
 import type { WorkplaneShape } from "@/types/sketchforge";
 
