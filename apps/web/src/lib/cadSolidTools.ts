@@ -3,10 +3,10 @@ import type { OcctKernel, ShapeHandle } from "occt-wasm";
 import type { ModifierFace, ModifierJob } from "@/lib/layerlingModifierTypes";
 import { rethrowCadModifierMemoryFault } from "@/lib/cadModifierRuntime";
 
-export function cadFaceList(cad: OcctKernel, solid: ShapeHandle): ModifierFace[] {
+export function cadFaceList(cad: OcctKernel, solid: ShapeHandle, pickPlanarFaces = false): ModifierFace[] {
   const faces = cad.getSubShapes(solid, "face");
   try {
-    return faces.map((face, id) => {
+    const list = faces.map((face, id) => {
       const kind = cad.surfaceType(face), center = cad.getSurfaceCenterOfMass(face);
       const info: ModifierFace = { id, kind, center, area: cad.getSurfaceArea(face) };
       if (kind === "plane") {
@@ -17,6 +17,24 @@ export function cadFaceList(cad: OcctKernel, solid: ShapeHandle): ModifierFace[]
       }
       return info;
     });
+    if (pickPlanarFaces) {
+      const planes = list.filter(face => face.normal);
+      if (!planes.length) return list;
+      const { positions, indices, shapeOffsets } = cad.meshBatch(planes.map(face => faces[face.id]), {
+        linearDeflection: 0.035, angularDeflection: 0.15,
+      });
+      planes.forEach((face, i) => {
+        // Each batch entry contains position offset/count followed by index offset/count.
+        const start = shapeOffsets[4 * i + 2], count = shapeOffsets[4 * i + 3];
+        const triangles = new Float32Array(count * 3);
+        for (let j = 0; j < count; j++) {
+          const vertex = indices[start + j] * 3;
+          triangles.set(positions.subarray(vertex, vertex + 3), j * 3);
+        }
+        face.triangles = triangles;
+      });
+    }
+    return list;
   } finally { faces.forEach((face) => cad.release(face)); }
 }
 

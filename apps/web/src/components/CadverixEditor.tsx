@@ -77,6 +77,7 @@ import {
   ToolbarWorkplaneIcon,
 } from "./icons";
 import { WorkplaneViewport, type ViewportCameraMemory } from "./WorkplaneViewport";
+import { cadFaceAtPoint, type PickedSurface } from "@/lib/facePicking";
 import { DrawingWorkspace } from "./DrawingWorkspace";
 import { ModelingTools, type ModelingToolSection } from "./ModelingTools";
 import { EditorQuickAccess } from "./EditorQuickAccess";
@@ -264,6 +265,8 @@ type Cuboid = { minX: number; maxX: number; minY: number; maxY: number; minZ: nu
 type ShapeUpdatePatch = Partial<WorkplaneShape> & { bakeTransform?: boolean };
 type SolidModifierSession = {
   kind: NewModifier; ids: string[]; fingerprint: string; faces: ModifierFace[]; busy: boolean; error: string | null;
+  faceId?: number;
+  direction?: "in" | "out";
   preview?: { shapes: WorkplaneShape[]; keepSource: boolean; warning?: string };
 };
 type WithoutRequestId<T> = T extends unknown ? Omit<T, "requestId"> : never;
@@ -6361,7 +6364,8 @@ export function CadverixEditor({
     setSolidModifier(null);
     return () => { solidModifierRunRef.current++; solidModifierAbortRef.current?.abort(); };
   }, [projectId, selectedIds.join("|")]);
-  const [faceAction, setFaceAction] = useState<"flat" | "pivot" | "holes" | null>(null);
+  const [faceAction, setFaceAction] = useState<"flat" | "pivot" | "holes" | "actions" | null>(null);
+  const [pickedFace, setPickedFace] = useState<PickedSurface | null>(null);
   const [sessionFacePivot, setFacePivot] = useState<THREE.Vector3 | null>(null);
   const [patternCenter, setPatternCenter] = useState<THREE.Vector3 | null>(null);
   const [pickingPatternCenter, setPickingPatternCenter] = useState(false);
@@ -11554,11 +11558,17 @@ export function CadverixEditor({
     } catch (error) { setPatternPreview([]); setNotice(error instanceof Error ? error.message : "Could not create pattern"); }
   };
 
-  const applyPickedFace = (plane: PlacementWorkplane, source: "shape" | "base") => {
-    if (!faceAction) { setViewportPlacementWorkplane(plane, source); return; }
+  const applyPickedFace = (plane: PickedSurface, source: "shape" | "base", action = faceAction) => {
+    if (!action) { setViewportPlacementWorkplane(plane, source); return; }
     if (source !== "shape") { setNotice("No face selected"); setFaceAction(null); return; }
+    if (action === "actions") {
+      setPickedFace(plane);
+      setNotice("Face picked. Choose a face action or go back.");
+      return;
+    }
+    setPickedFace(null);
     const pivot = new THREE.Vector3(plane.origin.x, plane.origin.y, plane.origin.z);
-    if (faceAction === "holes") {
+    if (action === "holes") {
       try {
         const target = selectedShapes.length === 1 ? selectedShapes[0] : null;
         if (!target || target.locked || target.hole || isReferenceShape(target)) throw new Error("Select one unlocked solid first");
@@ -11568,7 +11578,7 @@ export function CadverixEditor({
         setPatternPreview(cutters.map((shape) => ({ ...shape, locked: true })));
         setModelingToolSection("holes"); setModelingToolsOpen(true); setNotice(`Previewing ${cutters.length} holes. Create hole pattern to cut the selected body.`);
       } catch (error) { setHoleDraft(null); setPatternPreview([]); setNotice(error instanceof Error ? error.message : "Could not preview hole pattern"); }
-    } else if (faceAction === "pivot") {
+    } else if (action === "pivot") {
       if (selectedShapes.length === 1) {
         const target = selectedShapes[0];
         commitShapes(shapes.map((shape) => shape.id === target.id ? { ...shape, rotationPivot: shapePivotFromWorld(shape, pivot) } : shape), selectedIds, "Saved object pivot");
@@ -11625,10 +11635,18 @@ export function CadverixEditor({
     setModelingToolsOpen((open) => section ? true : !open || modelingToolSection !== "tools");
   };
   const cadPartsForModifier = (sources: WorkplaneShape[]) => {
-    const inputs = sources.map((source): CadModifierPartInput => {
-      const mesh = meshForShape(source), primitive = !shapeHasTaper(source) ? cadModifierPrimitiveForShape(source) : null;
+    const operands = sources.flatMap((source) => {
+      // A group's display triangles can have T-junctions. Fuse its original CAD operands instead.
+      if (source.groupOperation !== "group" || !source.groupedShapes?.length || source.cadBrep ||
+          source.edgeTreatments?.length || shapeHasTaper(source)) return [source];
+      const children = restoreGroupedChildren(source);
+      return children.every(child => cadModifierPrimitiveForShape(child)) ? children : [source];
+    });
+    const inputs = operands.map((source): CadModifierPartInput => {
+      const primitive = cadModifierPrimitiveForShape(source);
+      if (primitive) return { shape: source, primitive };
+      const mesh = meshForShape(source);
       const stepTransform = cadImportedStepTransformForShape(source);
-      if (primitive) return { shape: source, primitive, mesh };
       if (source.cadBrep && !shapeHasTaper(source)) return { shape: source, mesh, brep: source.cadBrep, brepTransform: cadBrepTransformForShape(source) };
       if (source.importedMesh?.brepStep && stepTransform && !shapeHasTaper(source)) return { shape: source, mesh, step: source.importedMesh.brepStep, brepTransform: stepTransform };
       return { shape: source, mesh };
@@ -11637,7 +11655,7 @@ export function CadverixEditor({
     if (transfer.requiredMeshTriangleCount > 4000) throw new Error("This CAD operation needs an exact STEP body or fewer than 4,000 mesh triangles. Use Simplify mesh first.");
     return transfer.parts;
   };
-  const openSolidModifier = async (kind: NewModifier) => {
+  const openSolidModifier = async (kind: NewModifier, pick?: PlacementWorkplane) => {
     closeSolidModifier();
     const sources = shapesRef.current.filter((shape) => selectedIdsRef.current.includes(shape.id));
     if (sources.some((shape) => shape.pcbInstance || shape.imagePlate)) { setNotice("Detach linked PCB references or select a solid instead of an image plate before modifying geometry"); return; }
@@ -11655,12 +11673,18 @@ export function CadverixEditor({
     try {
       const parts = cadPartsForModifier(sources);
       const worker = new Worker(new URL("../workers/cadModifier.worker.ts", import.meta.url), { type: "module" });
-      const result = await modifierWorkerRequest<Extract<CadModifierWorkerResponse, { type: "faces" }>>(worker, { type: "faces", requestId: 1, parts }, controller.signal);
+      const result = await modifierWorkerRequest<Extract<CadModifierWorkerResponse, { type: "faces" }>>(worker, { type: "faces", requestId: 1, parts, pickPlanarFaces: kind === "face" }, controller.signal);
       if (run !== solidModifierRunRef.current) return;
-      setSolidModifier({ ...session, busy: false, faces: result.faces });
+      const faceId = pick && cadFaceAtPoint(result.faces, pick)?.id;
+      setSolidModifier({ ...session, busy: false, faces: result.faces, faceId,
+        error: pick && faceId === undefined ? "No matching planar face. Click a flat face or choose one from the list." : null });
     } catch (error) {
       if (run === solidModifierRunRef.current) setSolidModifier({ ...session, busy: false, error: error instanceof Error ? error.message : "Cannot load CAD faces" });
     }
+  };
+  const chooseModifierFace = (faceId?: number) => {
+    setSolidModifier(current => current?.kind === "face" && !current.busy
+      ? { ...current, faceId, preview: undefined, error: null } : current);
   };
   const previewSolidModifier = async (job: ModifierJob) => {
     const session = solidModifier;
@@ -11720,15 +11744,7 @@ export function CadverixEditor({
     const fingerprint = projectShapesFingerprint([source]);
     setShellBusy(true); setPatternPreview([]); setNotice("Shelling in the browser CAD worker…");
     try {
-      const primitive = !shapeHasTaper(source) ? cadModifierPrimitiveForShape(source) : null;
-      const stepTransform = cadImportedStepTransformForShape(source);
-      const input: CadModifierPartInput = primitive ? { shape: source, primitive } : source.cadBrep && !shapeHasTaper(source)
-        ? { shape: source, mesh: meshForShape(source), brep: source.cadBrep, brepTransform: cadBrepTransformForShape(source) }
-        : source.importedMesh?.brepStep && stepTransform && !shapeHasTaper(source)
-          ? { shape: source, mesh: meshForShape(source), step: source.importedMesh.brepStep, brepTransform: stepTransform }
-          : { shape: source, mesh: meshForShape(source) };
-      const transfer = cadModifierTransferParts([input]);
-      if (transfer.requiredMeshTriangleCount > 4000) throw new Error("Shelling this mesh is too expensive. Use an exact STEP solid or a mesh below 4,000 triangles.");
+      const parts = cadPartsForModifier([source]);
       const worker = new Worker(new URL("../workers/cadModifier.worker.ts", import.meta.url), { type: "module" });
       shellWorkerRef.current = worker;
       const response = await new Promise<Extract<CadModifierWorkerResponse, { type: "preview" }>>((resolve, reject) => {
@@ -11740,13 +11756,13 @@ export function CadverixEditor({
           if (event.data.type === "preview") resolve(event.data);
           else reject(new Error(event.data.type === "error" ? event.data.message : "Unexpected shell response"));
         };
-        worker.postMessage({ type: "shell", requestId: 1, parts: transfer.parts, thickness, opening });
+        worker.postMessage({ type: "shell", requestId: 1, parts, thickness, opening });
       });
       const current = shapesRef.current.find((shape) => shape.id === source.id);
       if (!current || projectShapesFingerprint([current]) !== fingerprint) throw new Error("The source changed during shelling. Run the tool again.");
       const result = shapeFromCadMesh(source, response.positions, response.normals, response.indices, response.brep);
       if (!result) throw new Error("Shell produced no usable geometry");
-      const clean = { ...result, groupedShapes: undefined, sketchProfile: undefined, edgeTreatments: undefined, cadDisplayEdges: undefined };
+      const clean = { ...result, groupedShapes: undefined, groupOperation: undefined, sketchProfile: undefined, edgeTreatments: undefined, cadDisplayEdges: undefined };
       commitShapes(shapesRef.current.map((shape) => shape.id === source.id ? clean : shape), [source.id], `Shelled ${source.name} with ${thickness} mm walls`);
     } catch (error) { setNotice(error instanceof Error ? error.message : "Shelling failed"); }
     finally { cancelShellRef.current = null; shellWorkerRef.current?.terminate(); shellWorkerRef.current = null; setShellBusy(false); }
@@ -11968,6 +11984,50 @@ export function CadverixEditor({
     undo,
     ungroupSelected,
   ]);
+
+  const showQuickActions = toolbarMode === "geometry" && hasSelection && !topPanel && !modelingToolsOpen &&
+    !constructionPlanePanelOpen && !workplaneMode && !splitSession && !alignMode && !mirrorMode &&
+    !noteMode && !solidModifier && !sculptSession && !pendingSketchOperation && !challengeTutorial &&
+    selectedShapes.every(shape => !shape.hidden && !shape.locked && !shape.pcbInstance && !shape.imagePlate && !isReferenceShape(shape));
+  useEffect(() => { setPickedFace(null); }, [selectedShapes, edgeModifier?.kind]);
+  useEffect(() => { if (!showQuickActions) setPickedFace(null); }, [showQuickActions]);
+
+  const selectAllEdges = () => setEdgeModifier((current) => current?.prepared ? { ...current, selectedEdgeIds: modifierAvailableEdgeIds, preview: null, busy: modifierAvailableEdgeIds.length > 0, error: modifierAvailableEdgeIds.length ? null : current.error, sizeAdjustment: null, skippedEdgeIds: [] } : current);
+  const clearEdges = () => setEdgeModifier((current) => current?.prepared ? { ...current, selectedEdgeIds: [], preview: null, busy: false, error: "Select at least one highlighted edge", sizeAdjustment: null, skippedEdgeIds: [] } : current);
+  const quickAction = (label: string, run: () => void, disabled = false) => (
+    <button type="button" aria-label={`Quick ${label}`} onClick={run} disabled={disabled}>{label}</button>
+  );
+  const edgeSelectionLocked = !edgeModifier?.prepared || edgeModifier.busy || edgeModifier.previewOnly;
+  const selectionActions = !showQuickActions ? null : edgeModifier ? (
+    <div className="edge-actions">
+      <span>{edgeModifier.selectedEdgeIds.length} selected</span>
+      {quickAction("All edges", selectAllEdges, edgeSelectionLocked || !modifierAvailableEdgeIds.length)}
+      {quickAction("Clear", clearEdges, edgeSelectionLocked || !edgeModifier.selectedEdgeIds.length)}
+      {quickAction("Apply", applyEdgeModifier, !edgeModifier.preview || edgeModifier.busy || !!edgeModifier.error)}
+      {quickAction("Cancel", cancelEdgeModifier)}
+    </div>
+  ) : selectedShapes.length > 1 ? <>
+    {quickAction("Align", toggleAlignMode)}
+    {quickAction("Mirror", toggleMirrorMode)}
+    {selectedShapes.some(shape => !shape.hole) && quickAction("Group", groupSelected)}
+    {canSplitSelection && quickAction("Clearance", () => showModelingTools("clearance"))}
+  </> : selectedShape?.hole ? <>
+    {quickAction("Make solid", () => setSelectionHoleMode(false))}
+    {quickAction("Duplicate", duplicateSelected)}
+    {quickAction("Mirror", toggleMirrorMode)}
+  </> : pickedFace ? <>
+    {quickAction("Push / pocket", () => openSolidModifier("face", pickedFace))}
+    {quickAction("Lay flat", () => applyPickedFace(pickedFace, "shape", "flat"))}
+    {quickAction("Pivot here", () => applyPickedFace(pickedFace, "shape", "pivot"))}
+    {quickAction("Hole pattern", () => applyPickedFace(pickedFace, "shape", "holes"))}
+    {quickAction("Back", () => { setPickedFace(null); setNotice("Face selection cleared"); })}
+  </> : <>
+    {quickAction("Pick face", () => { setFaceAction("actions"); setWorkplaneMode(true); setNotice("Click a face of the selected body"); })}
+    {quickAction("Fillet", () => startEdgeModifier("fillet"))}
+    {quickAction("Chamfer", () => startEdgeModifier("chamfer"))}
+    {quickAction("Push / pocket", () => openSolidModifier("face"))}
+    {quickAction("Shell", () => showModelingTools("shell"))}
+  </>;
 
   return (
     <div className={`cadverix-editor${toolbarMode === "pcb" ? " pcb-active" : ""}`} data-theme-preset={activeTheme.id} style={themeStyles}>
@@ -12317,6 +12377,12 @@ export function CadverixEditor({
           hoveredSketchPlane={hoveredSketchPlane}
           showReferencePlanes={showReferencePlanes || selectedShapes.some((shape) => shape.kind === "constructionPlane")}
           faceTool={faceAction}
+          pickedTriangles={showQuickActions ? pickedFace?.triangles : undefined}
+          facePicker={solidModifier?.kind === "face" && !solidModifier.busy && !solidModifier.preview ? {
+            shapeId: solidModifier.ids[0], faces: solidModifier.faces, selectedId: solidModifier.faceId,
+            direction: solidModifier.direction ?? "out", onPick: chooseModifierFace,
+          } : undefined}
+          selectionActions={selectionActions}
           facePivot={facePivot}
           section={section}
           overhangAngle={overhangAngle}
@@ -12372,7 +12438,8 @@ export function CadverixEditor({
         {toolbarMode === "geometry" && solidModifier ? <SolidModifierPanel
           key={`${solidModifier.kind}:${solidModifier.fingerprint}`} kind={solidModifier.kind} faces={solidModifier.faces} busy={solidModifier.busy} canApply={Boolean(solidModifier.preview)} error={solidModifier.error}
           previewInfo={solidModifier.preview ? `${solidModifier.preview.shapes.length} bodies · ${solidModifier.preview.shapes.reduce((sum, shape) => sum + (shape.importedMesh?.triangleCount ?? 0), 0).toLocaleString()} triangles. ${solidModifier.preview.warning ?? ""}` : undefined}
-          onChange={() => setSolidModifier((current) => current ? { ...current, preview: undefined, error: null } : current)}
+          faceId={solidModifier.faceId} onFace={chooseModifierFace}
+          onChange={(direction) => setSolidModifier((current) => current ? { ...current, direction: direction ?? current.direction, preview: undefined, error: null } : current)}
           onPreview={(job) => { void previewSolidModifier(job); }} onApply={applySolidModifier} onClose={closeSolidModifier}
         /> : null}
         {toolbarMode === "geometry" && modelingToolsOpen ? <ModelingTools
@@ -12518,8 +12585,8 @@ export function CadverixEditor({
           })}
           onTangentChainChange={(tangentChain) => setEdgeModifier((current) => current?.prepared ? { ...current, tangentChain } : current)}
           onPreserveEdgeSizeChange={(preserveEdgeSize) => setEdgeModifier((current) => current?.prepared ? { ...current, preserveEdgeSize } : current)}
-          onSelectAll={() => setEdgeModifier((current) => current?.prepared ? { ...current, selectedEdgeIds: modifierAvailableEdgeIds, preview: null, busy: modifierAvailableEdgeIds.length > 0, error: modifierAvailableEdgeIds.length ? null : current.error, sizeAdjustment: null, skippedEdgeIds: [] } : current)}
-          onClear={() => setEdgeModifier((current) => current?.prepared ? { ...current, selectedEdgeIds: [], preview: null, busy: false, error: "Select at least one highlighted edge", sizeAdjustment: null, skippedEdgeIds: [] } : current)}
+          onSelectAll={selectAllEdges}
+          onClear={clearEdges}
           onRemoveFeature={removeEdgeTreatment}
           onApply={applyEdgeModifier}
           onCancel={cancelEdgeModifier}
@@ -13282,6 +13349,7 @@ function SecondaryToolbar({
     { label: "Bodies split", icon: ToolbarBodiesSplitIcon, action: onBodiesSplit, enabled: canBodiesSplit && geometryActionsEnabled },
     { label: "Split by plane", icon: ToolbarSplitIcon, action: onSplit, enabled: splitMode || canSplit, active: splitMode },
   ];
+  const singleSolidTools = ["Fillet", "Chamfer", "Shell / hollow", "Face hole pattern"];
   const modifyTools = [
     { label: "Align", icon: ToolbarAlignIcon, action: onAlign, enabled: canAlign && geometryActionsEnabled, active: alignMode },
     { label: "Mirror", icon: ToolbarMirrorIcon, action: onMirror, enabled: hasSelection && geometryActionsEnabled, active: mirrorMode },
@@ -13295,7 +13363,13 @@ function SecondaryToolbar({
     { label: "Chamfer", icon: ToolbarChamferIcon, action: onChamfer, enabled: canEdgeModify && geometryActionsEnabled, active: edgeModifierKind === "chamfer" },
     { label: "Fillet", icon: ToolbarFilletIcon, action: onFillet, enabled: canEdgeModify && geometryActionsEnabled, active: edgeModifierKind === "fillet" },
     ...NEW_MODIFIERS.map((kind) => ({ label: MODIFIER_LABELS[kind], icon: kind === "texture" ? Paintbrush : kind === "flexi" ? Route : kind === "cookie" ? Scissors : kind === "lid" ? ToolbarBodiesSplitIcon : kind === "deleteFace" ? ToolbarTrashIcon : kind === "face" ? MoveRight : kind === "simplify" ? TriangleIcon : CopyPlus, action: () => onSolidModifier(kind), enabled: hasSelection && geometryActionsEnabled })),
-  ];
+  ].map((tool) => ({
+    ...tool,
+    requirement: tool.enabled ? undefined
+      : splitMode ? "Finish or cancel the split"
+      : singleSolidTools.includes(tool.label) ? "Select one unlocked solid"
+      : tool.label === "Align" ? "Select two or more objects" : "Select an object",
+  }));
   const arrangeTools = [
     { label: "Workplane", icon: ToolbarWorkplaneIcon, action: onWorkplaneTool, enabled: geometryActionsEnabled, active: workplaneMode },
     { label: "Drop to workplane", icon: ToolbarDropToWorkplaneIcon, action: onDropToWorkplane, enabled: hasSelection && geometryActionsEnabled },
@@ -13849,7 +13923,20 @@ function SecondaryToolbar({
       </div>
       <div className="toolbar-title-row">
         <CommandPalette commands={[
-          ...[["Clipboard", leftTools], ["Visibility", visibilityTools], ["Combine", combineTools], ["Modify", modifyTools], ["Arrange", arrangeTools]].flatMap(([group, tools]) => (tools as typeof leftTools).map((tool) => ({ id: `tool-${tool.label}`, label: tool.label, group: group as string, enabled: tool.enabled && toolbarMode === "geometry", action: tool.action, keywords: tool.label === "Modeling tools" ? "patterns shell hollow section overhang pivots holes custom shapes" : tool.label === "Align" ? "distribute equal gaps spacing" : tool.label === "Fillet" ? "round edges" : "" }))),
+          ...([["Clipboard", leftTools], ["Visibility", visibilityTools], ["Combine", combineTools], ["Modify", modifyTools], ["Arrange", arrangeTools]] as const).flatMap(([group, tools]) => tools.map((tool) => {
+            const { label, action } = tool;
+            const enabled = tool.enabled && toolbarMode === "geometry";
+            const suggested = canAlign ? ["Align", "Group", "Boolean Intersection", "Check clearance"].includes(label)
+              : canEdgeModify ? singleSolidTools.includes(label) : hasSelection && ["Mirror", "Duplicate"].includes(label);
+            const requirement = toolbarMode !== "geometry" ? "Switch to Geometry"
+              : splitMode ? "Finish or cancel the split"
+              : "requirement" in tool ? tool.requirement : undefined;
+            return {
+              id: `tool-${label}`, label, group, enabled, action, suggested: enabled && suggested, requirement,
+              keywords: label === "Modeling tools" ? "patterns shell hollow section overhang pivots holes custom shapes"
+                : label === "Align" ? "distribute equal gaps spacing" : label === "Fillet" ? "round edges" : "",
+            };
+          })),
           ...[...toolbarBasicShapeAssets, ...toolbarGeneratorAssets].map((shape) => ({ id: `shape-${shape.id}`, label: `Add ${shape.name}`, group: "Shapes", enabled: toolbarMode === "geometry" && geometryActionsEnabled, action: () => addShapeFromMenu(shape) })),
           ...(["geometry", "sketch", "drawing"] as const).map((mode) => ({ id: `mode-${mode}`, label: `${mode[0].toUpperCase()}${mode.slice(1)} workspace`, group: "Workspaces", enabled: !sketchActive, action: () => selectToolbarMode(mode) })),
         ]} />

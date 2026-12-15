@@ -118,6 +118,8 @@ import {
 import type { AlignAxis, AlignHandleStatus, AlignTarget, GridSize, MeasurementAccuracy, ShapeAsset, WorkplaneNote, WorkplaneNoteAnchor, WorkplaneShape, WorkplaneWorkspaceSettings } from "@/types/sketchforge";
 import { NOTE_TEXT_LIMIT } from "@/lib/workplaneNotes";
 import type { CadModifierEdge } from "@/lib/cadModifierTypes";
+import type { ModifierFace } from "@/lib/layerlingModifierTypes";
+import { cadFaceAtPoint, connectedFaceTriangles, type PickedSurface } from "@/lib/facePicking";
 import { defaultThemes, type AppTheme } from "@/lib/themes";
 
 // Module-level theme reference updated by the WorkplaneViewport component.
@@ -268,7 +270,13 @@ type WorkplaneViewportProps = {
   onPickSketchPlane?: (plane: PrincipalPlane) => void;
   hoveredSketchPlane?: PrincipalPlane | null;
   showReferencePlanes?: boolean;
-  faceTool?: "flat" | "pivot" | "holes" | null;
+  faceTool?: "flat" | "pivot" | "holes" | "actions" | null;
+  pickedTriangles?: Float32Array;
+  facePicker?: {
+    shapeId: string; faces: ModifierFace[]; selectedId?: number;
+    direction: "in" | "out"; onPick: (id?: number) => void;
+  };
+  selectionActions?: React.ReactNode;
   facePivot?: THREE.Vector3 | null;
   theme?: AppTheme;
   externalWorkspace?: WorkplaneWorkspaceSettings;
@@ -287,7 +295,7 @@ type WorkplaneViewportProps = {
   onMirrorSelection: (axis: AlignAxis) => void;
   onSelectShape: (id: string | string[] | null, mode?: "replace" | "toggle") => void;
   onCreateFaceConstructionPlane: (input: { sourceShapeId: string; origin: [number, number, number]; normal: [number, number, number]; preferredXAxis: [number, number, number] }) => void;
-  onSetPlacementWorkplane: (workplane: PlacementWorkplane, source: "shape" | "base") => void;
+  onSetPlacementWorkplane: (workplane: PickedSurface, source: "shape" | "base") => void;
   onPickWorkplanePoint?: (point: { x: number; y: number; z: number }) => void;
   onToggleWorkplaneTool: () => void;
   onInteractionActiveChange?: (active: boolean) => void;
@@ -2777,6 +2785,9 @@ export function WorkplaneViewport({
   onPickSketchPlane,
   hoveredSketchPlane = null,
   faceTool,
+  pickedTriangles,
+  facePicker,
+  selectionActions,
   facePivot,
   section = DEFAULT_SECTION,
   overhangAngle = null,
@@ -2936,6 +2947,8 @@ export function WorkplaneViewport({
   const placementWorkplaneRef = useRef(placementWorkplane);
   const workplaneModeRef = useRef(workplaneMode);
   const faceToolRef = useRef(faceTool); faceToolRef.current = faceTool;
+  const [hoverFace, setHoverFace] = useState<Float32Array>();
+  const faceCache = useRef<{ mesh: THREE.Mesh; index: number; triangles?: Float32Array } | null>(null);
   const facePivotRef = useRef(facePivot); facePivotRef.current = facePivot;
   const onPickWorkplanePointRef = useRef(onPickWorkplanePoint); onPickWorkplanePointRef.current = onPickWorkplanePoint;
   placementWorkplaneRef.current = placementWorkplane;
@@ -4879,6 +4892,53 @@ export function WorkplaneViewport({
     return queue;
   }, [onUpdateShape, pickSculptHit, stopSculptStroke, updateSculptCursor]);
 
+  const selectedFace = facePicker?.faces.find(face => face.id === facePicker.selectedId);
+  const selectedTriangles = selectedFace?.triangles ?? pickedTriangles;
+  useEffect(() => {
+    setHoverFace(undefined);
+    faceCache.current = null;
+  }, [faceTool, facePicker?.faces, selectedTriangles, shapes]);
+
+  useEffect(() => {
+    const state = threeRef.current;
+    if (!state || (!selectedTriangles && !hoverFace)) return;
+    const layer = new THREE.Group();
+    const highlight = (positions: Float32Array, color: number) => {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+      const patch = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+        color, transparent: true, opacity: 0.65, side: THREE.DoubleSide, depthWrite: false,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      }));
+      patch.renderOrder = 950;
+      layer.add(patch);
+    };
+    if (hoverFace && hoverFace !== selectedTriangles) highlight(hoverFace, 0x23d9ff);
+    if (selectedTriangles) highlight(selectedTriangles, 0xffad19);
+    if (selectedFace?.normal) {
+      const direction = new THREE.Vector3().copy(selectedFace.normal);
+      if (facePicker?.direction === "in") direction.negate();
+      const length = clamp(Math.sqrt(selectedFace.area) * 0.4, 2, 30);
+      const arrow = new THREE.ArrowHelper(direction, new THREE.Vector3().copy(selectedFace.center), length, 0xffad19, length * 0.35, length * 0.22);
+      for (const part of [arrow.line, arrow.cone]) {
+        const material = part.material as THREE.Material;
+        material.transparent = true;
+        material.depthTest = false;
+        material.depthWrite = false;
+        part.renderOrder = 951;
+      }
+      layer.add(arrow);
+    }
+    setObjectRenderLayer(layer, RENDER_LAYER_PREVIEWS);
+    state.scene.add(layer);
+    state.needsRender = true;
+    return () => {
+      state.scene.remove(layer);
+      disposeChildren(layer);
+      state.needsRender = true;
+    };
+  }, [selectedFace, selectedTriangles, hoverFace, facePicker?.direction, rendererRetry]);
+
   const pickPlacementSurface = useCallback((clientX: number, clientY: number, reverse: boolean) => {
     const state = threeRef.current;
     if (!state) return null;
@@ -4955,9 +5015,17 @@ export function WorkplaneViewport({
       reverse,
     );
 
+    let plane: PickedSurface = faceToolRef.current || facePicker ? workplane : snapPlacementWorkplaneOrigin(workplane, snapStep(snapRef.current));
+    if (faceToolRef.current === "actions" && hit.faceIndex != null) {
+      const cached = faceCache.current;
+      if (!cached || cached.mesh !== surface || cached.index !== hit.faceIndex) {
+        faceCache.current = { mesh: surface, index: hit.faceIndex, triangles: connectedFaceTriangles(surface, hit.face) };
+      }
+      plane = { ...plane, triangles: faceCache.current?.triangles };
+    }
     return {
       shapeId,
-      workplane: faceToolRef.current ? workplane : snapPlacementWorkplaneOrigin(workplane, snapStep(snapRef.current)),
+      workplane: plane,
       constructionPlane: {
         sourceShapeId: shapeId,
         origin: [hit.point.x, hit.point.y, hit.point.z] as [number, number, number],
@@ -4965,7 +5033,13 @@ export function WorkplaneViewport({
         preferredXAxis: [workplane.xAxis.x, workplane.xAxis.y, workplane.xAxis.z] as [number, number, number],
       },
     };
-  }, []);
+  }, [facePicker]);
+
+  const pickCadFace = useCallback((x: number, y: number) => {
+    if (!facePicker) return;
+    const hit = pickPlacementSurface(x, y, false);
+    if (hit?.shapeId === facePicker.shapeId) return cadFaceAtPoint(facePicker.faces, hit.workplane);
+  }, [facePicker, pickPlacementSurface]);
 
   const resolveNoteAnchor = useCallback((clientX: number, clientY: number) => {
     const state = threeRef.current;
@@ -5141,6 +5215,11 @@ export function WorkplaneViewport({
 
       if (modifierActive) {
         event.preventDefault();
+        if (facePicker) {
+          const face = pickCadFace(event.clientX, event.clientY);
+          if (face) facePicker.onPick(face.id);
+          return;
+        }
         const edgeId = pickModifierEdge(event.clientX, event.clientY);
         if (edgeId !== null) onModifierEdgeToggle?.(edgeId, event.shiftKey);
         return;
@@ -5455,6 +5534,8 @@ export function WorkplaneViewport({
     [
       clearMoveDimensions,
       modifierActive,
+      facePicker,
+      pickCadFace,
       onAlignAnchorChange,
       onCreateFaceConstructionPlane,
       onInteractionActiveChange,
@@ -5509,6 +5590,10 @@ export function WorkplaneViewport({
           return;
         }
         const surface = pickPlacementSurface(event.clientX, event.clientY, event.shiftKey);
+        if (faceToolRef.current === "actions") {
+          setHoverFace(surface?.workplane.triangles);
+          return;
+        }
         let preview = surface?.workplane ?? null;
         if (!preview) {
           const basePoint = toRawPlanePoint(
@@ -5537,6 +5622,10 @@ export function WorkplaneViewport({
         return;
       }
       if (modifierActiveRef.current) {
+        if (facePicker) {
+          setHoverFace(pickCadFace(event.clientX, event.clientY)?.triangles);
+          return;
+        }
         updateModifierEdgeHover(event.clientX, event.clientY);
         return;
       }
@@ -5640,10 +5729,11 @@ export function WorkplaneViewport({
         threeRef.current.needsRender = true;
       }
     },
-    [onUpdateShape, pickPlacementSurface, scheduleSculptCursor, setMarqueeFromState, toPlacementWorkplanePoint, toRawPlanePoint, updateModifierEdgeHover, updateRulerHover, updateTransform],
+    [onUpdateShape, pickPlacementSurface, facePicker, pickCadFace, scheduleSculptCursor, setMarqueeFromState, toPlacementWorkplanePoint, toRawPlanePoint, updateModifierEdgeHover, updateRulerHover, updateTransform],
   );
 
   const handlePointerLeave = useCallback(() => {
+    setHoverFace(undefined);
     if (sketchPlanePickerRef.current) {
       highlightSketchPlane(sketchPlanePickerRef.current, null);
       if (threeRef.current) threeRef.current.needsRender = true;
@@ -6380,6 +6470,10 @@ export function WorkplaneViewport({
         </div>
       </section>
 
+      {selectionActions && !settingsOpen && !rulerToolsOpen && !rulerMode && !rulerDeleteMode && !rulerMoveMode &&
+        !editingDimension && !editingRotation && !activeTransformKind && !marqueeRect && !touchNavigate && !rendererError ? (
+        <div className="selection-actions" role="group" aria-label="Selection actions">{selectionActions}</div>
+      ) : null}
       {selectedShape && !shapeInspectorCollapsed && !splitActive && !modifierActive && !rulerMode && !rulerDeleteMode && !rulerMoveMode ? (
         <ShapeInspector
           shape={selectedShape}

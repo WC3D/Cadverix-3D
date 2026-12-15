@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, type ComponentType, type SVGProps } from "rea
 import { ChevronDown, X } from "lucide-react";
 import { useToolbarMenuPosition } from "./useToolbarMenuPosition";
 
-export type ToolbarMenuTool = { label: string; icon: ComponentType<SVGProps<SVGSVGElement>>; action: () => void; enabled: boolean; active?: boolean };
+export type ToolbarMenuTool = { label: string; icon: ComponentType<SVGProps<SVGSVGElement>>; action: () => void; enabled: boolean; active?: boolean; requirement?: string };
 
 export function ToolbarToolMenu({ label, icon: Icon, tools, open, onOpenChange }: {
   label: string; icon: ToolbarMenuTool["icon"]; tools: ToolbarMenuTool[];
@@ -43,8 +43,9 @@ export function ToolbarToolMenu({ label, icon: Icon, tools, open, onOpenChange }
     {open ? <div ref={panel} id={id} className="shape-menu-dropdown shape-palette modify-tool-dropdown" role="dialog" aria-label={`${label} tools`} style={position}>
       <div className="shape-menu-title"><span>{label}</span><button type="button" className="shape-palette-close" aria-label={`Close ${label} tools`} onClick={close}><X size={20} aria-hidden="true" /></button></div>
       <div className="shape-menu-list">
-        {tools.map(({ label: name, icon: ToolIcon, action, enabled, active }) => <button key={name} type="button" className={`shape-menu-item modify-tool-option${active ? " active" : ""}`} aria-label={name} aria-pressed={active === undefined ? undefined : active} disabled={!enabled} data-sketchforge-tool={name === "Fillet" ? "fillet" : undefined} onClick={() => { close(); action(); }}>
-          <span className="toolbar-icon modify-tool-art" aria-hidden="true"><ToolIcon /></span><span>{name}</span>
+        {tools.map(({ label: name, icon: ToolIcon, action, enabled, active, requirement }, index) => <button key={name} type="button" className={`shape-menu-item modify-tool-option${active ? " active" : ""}`} aria-label={name} aria-describedby={requirement ? `${id}-${index}` : undefined} aria-pressed={active === undefined ? undefined : active} disabled={!enabled} data-sketchforge-tool={name === "Fillet" ? "fillet" : undefined} onClick={() => { close(); action(); }}>
+          <span className="toolbar-icon modify-tool-art" aria-hidden="true"><ToolIcon /></span>
+          <span>{name}{requirement && <small id={`${id}-${index}`}>{requirement}</small>}</span>
         </button>)}
       </div>
     </div> : null}

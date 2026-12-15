@@ -32,7 +32,7 @@ export const MODIFIER_DEFAULTS: ModifierOptions = {
   texture: { pattern: "grooves", spacing: 4, depth: 0.4, width: 0.5, angle: 0, direction: "inward", projection: "allRound", top: false, bottom: false, text: "Cadverix" },
 };
 export type ModifierJob = { [K in NewModifier]: { kind: K; options: ModifierOptions[K] } }[NewModifier];
-export type ModifierFace = { id: number; kind: string; area: number; center: { x: number; y: number; z: number }; normal?: { x: number; y: number; z: number } };
+export type ModifierFace = { id: number; kind: string; area: number; center: { x: number; y: number; z: number }; normal?: { x: number; y: number; z: number }; triangles?: Float32Array };
 export type ModifierMesh = { positions: Float32Array; indices: Uint32Array; brep?: string; suffix?: string };
 export type SolidModifierRequest = { parts: CadModifierMeshPart[]; job: ModifierJob; assetBase: string };
 export type SolidModifierResponse = { meshes: ModifierMesh[]; keepSource: boolean; warning?: string } | { error: string };

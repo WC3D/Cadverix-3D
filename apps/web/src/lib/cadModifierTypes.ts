@@ -58,7 +58,7 @@ export type CadModifierComponentMesh = {
 };
 
 export type CadModifierWorkerRequest =
-  | { type: "faces"; requestId: number; parts: CadModifierMeshPart[] }
+  | { type: "faces"; requestId: number; parts: CadModifierMeshPart[]; pickPlanarFaces?: boolean }
   | { type: "solid-modifier"; requestId: number; parts: CadModifierMeshPart[]; job: Extract<import("@/lib/layerlingModifierTypes").ModifierJob, { kind: "offset" | "deleteFace" | "face" }> }
   | { type: "shell"; requestId: number; parts: CadModifierMeshPart[]; thickness: number; opening: "top" | "bottom" | "both" | "closed" }
   | { type: "prepare"; requestId: number; parts: CadModifierMeshPart[]; sharpAngle: number; suppressTreatmentDetailEdges?: boolean }

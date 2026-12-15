@@ -7,6 +7,8 @@ import { MODIFIER_DEFAULTS } from "@/lib/layerlingModifierTypes";
 import { articulateSolid } from "@/lib/flexiJoints";
 import { cookieCutterForSolid, lidForSolid, textureSolid } from "@/lib/layerlingSolidTools";
 import { cadFaceList, deleteFacesSolid, modifyCadSolid } from "@/lib/cadSolidTools";
+import { cadFaceAtPoint } from "@/lib/facePicking";
+import { placementWorkplaneFromSurface } from "@/lib/placementWorkplane";
 
 describe("new modifiers against real geometry kernels", () => {
   let runtime: ManifoldToplevel;
@@ -86,6 +88,18 @@ describe("new modifiers against real geometry kernels", () => {
     expect(cad.getVolume(pushed.shape)).toBeCloseTo(8800, 3); expect(cad.getVolume(pocket.shape)).toBeCloseTo(7488, 3);
     expect(() => deleteFacesSolid(cad, box, [top.id])).toThrow(/cannot be deleted/);
     expect(cad.getVolume(box)).toBeCloseTo(8000);
+  });
+  it("picks the planar rim around a bore without treating the opening as a face", () => {
+    const box = cad.makeBox(20, 20, 20);
+    const bore = cad.translate(cad.makeCylinder(3, 30), 10, 10, -5);
+    const body = cad.getSubShapes(cad.cut(box, bore), "solid")[0];
+    const faces = cadFaceList(cad, body, true);
+    const at = (x: number) => cadFaceAtPoint(faces, placementWorkplaneFromSurface(
+      { x, y: 10, z: 20 }, { x: 0, y: 0, z: 1 }, { x: 1, y: 0, z: 0 },
+    ));
+    expect(at(10)).toBeUndefined();
+    expect(at(2)?.area).toBeCloseTo(400 - 9 * Math.PI);
+    expect(at(18)?.id).toBe(at(2)?.id);
   });
   it("heals a complete cylindrical hole rather than leaving an open mesh", () => {
     const box = cad.makeBox(20, 20, 20), drill = cad.translate(cad.makeCylinder(3, 30), 10, 10, -5);

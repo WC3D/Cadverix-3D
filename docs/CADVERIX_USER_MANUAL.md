@@ -160,6 +160,16 @@ Selected shapes can expose controls for:
 
 Hold **Shift** while dragging a corner resize handle to preserve width/depth proportions. Hold **Alt/Option** to resize around the center. Hold both modifiers to combine those behaviors. Hold **Shift** while rotating to snap to 45-degree increments.
 
+### Viewport quick actions
+
+Select an unlocked solid in Geometry to see **Pick face**, **Fillet**, **Chamfer**, **Push / pocket**, and **Shell** above the workplane. Scroll the bar sideways on narrow screens.
+
+- Choose **Pick face**, then click the selected body. Cyan marks the surface under the pointer; amber marks the selection. **Push / pocket** carries a planar face into the modifier. **Lay flat** reorients the body, **Pivot here** saves the clicked point as the rotation pivot, and **Hole pattern** starts a preview at that point. **Back** clears the pick without editing the model.
+- In **Push / pocket**, click a flat face in the viewport or choose it in the list. Check the face name and direction arrow. **Out** adds material; **In** removes it. Click **Preview modifier** once, then edit the depth to refresh the preview automatically. **Apply modifier** commits the change. This extrudes the selected profile; it does not move neighboring chamfers.
+- **Shell** can hollow overlapping grouped boxes as a single connected body. The original editable boxes are restored by Undo. Mixed mesh groups still depend on the quality of the combined mesh.
+- For a fillet or chamfer, select highlighted edges. On wider screens the bar shows the selection count, **All edges**, **Clear**, **Apply**, and **Cancel**. Use the edge panel for dimensions and the same controls on phones.
+- Select a hole for **Make solid**, **Duplicate**, and **Mirror**. Select multiple editable bodies for **Align**, **Mirror**, and, when applicable, **Group** or **Clearance**.
+
 ## Quick Themes, Help, And Modifiers
 
 The title row's palette selector changes the workspace theme immediately using the same presets and persistence as Workspace settings. Custom uses the current custom palette; edit its colors in Workspace settings. The adjacent icons open the user manual, knowledge-base guides, keyboard shortcut reference, and GitHub support issues in new tabs. These online resources require an internet connection. On narrow screens, scroll the title row horizontally to reach these controls.

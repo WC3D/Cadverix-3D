@@ -75,12 +75,8 @@ function cadShapeIsValid(cad: OcctKernel, shape: ShapeHandle) {
 
 function orientedFaceNormal(cad: OcctKernel, face: ShapeHandle, point: { x: number; y: number; z: number }) {
   const uv = cad.uvFromPoint(face, point);
+  // occt-wasm already accounts for reversed face orientation.
   const normal = cad.surfaceNormal(face, uv.u, uv.v);
-  if (cad.shapeOrientation(face) === "reversed") {
-    normal.x *= -1;
-    normal.y *= -1;
-    normal.z *= -1;
-  }
   const length = Math.hypot(normal.x, normal.y, normal.z) || 1;
   return { x: normal.x / length, y: normal.y / length, z: normal.z / length };
 }
@@ -655,7 +651,7 @@ async function handleMessage(event: MessageEvent<CadModifierWorkerRequest>) {
       baseShape = baseSolids.length === 1 ? baseSolids[0] : reconstructed;
       if (request.type === "faces" || request.type === "solid-modifier") {
         if (baseSolids.length !== 1) throw new Error("This modifier requires one connected CAD solid");
-        if (request.type === "faces") post({ type: "faces", requestId: request.requestId, faces: cadFaceList(activeCad, baseShape) });
+        if (request.type === "faces") post({ type: "faces", requestId: request.requestId, faces: cadFaceList(activeCad, baseShape, request.pickPlanarFaces) });
         else {
           validateModifierJob(request.job);
           const result = modifyWholeCadSolid(activeCad, baseShape, request.job);
@@ -670,19 +666,28 @@ async function handleMessage(event: MessageEvent<CadModifierWorkerRequest>) {
         phase = "shelling solid";
         if (baseSolids.length !== 1) throw new Error("Shell requires one connected solid");
         if (!Number.isFinite(request.thickness) || request.thickness < 0.01 || request.thickness > 1000) throw new Error("Invalid wall thickness");
-        const faces = activeCad.getSubShapes(baseShape, "face");
-        const bounds = activeCad.getBoundingBox(baseShape);
-        const remove = faces.filter((face) => {
-          if (request.opening === "closed" || activeCad.surfaceType(face) !== "plane") return false;
-          const center = activeCad.getSurfaceCenterOfMass(face);
-          const normal = orientedFaceNormal(activeCad, face, center);
-          return (request.opening !== "bottom" && normal.y > 0.999 && Math.abs(center.y - bounds.ymax) < 0.001)
-            || (request.opening !== "top" && normal.y < -0.999 && Math.abs(center.y - bounds.ymin) < 0.001);
-        });
-        if (request.opening !== "closed" && !remove.length) throw new Error("No horizontal end face found. Lay the solid flat first or choose a closed cavity.");
+        const remove: ShapeHandle[] = [];
+        if (request.opening !== "closed") {
+          const bounds = activeCad.getBoundingBox(baseShape);
+          const top: ShapeHandle[] = [], bottom: ShapeHandle[] = [];
+          for (const face of activeCad.getSubShapes(baseShape, "face")) {
+            if (activeCad.surfaceType(face) !== "plane") continue;
+            const center = activeCad.getSurfaceCenterOfMass(face);
+            const normal = orientedFaceNormal(activeCad, face, center);
+            if (normal.y > 0.999 && Math.abs(center.y - bounds.ymax) < 0.001) top.push(face);
+            if (normal.y < -0.999 && Math.abs(center.y - bounds.ymin) < 0.001) bottom.push(face);
+          }
+          for (const end of ["top", "bottom"] as const) {
+            if (request.opening !== "both" && request.opening !== end) continue;
+            const faces = end === "top" ? top : bottom;
+            if (!faces.length) throw new Error(`No horizontal ${end} face found. Lay the solid flat first or choose a closed cavity.`);
+            remove.push(...faces);
+          }
+        }
+        // shell takes a positive inward thickness; offset takes a signed displacement.
         const result = request.opening === "closed"
           ? activeCad.cut(baseShape, activeCad.offset(baseShape, -request.thickness, 1e-6))
-          : activeCad.shell(baseShape, remove, -request.thickness, 1e-6);
+          : activeCad.shell(baseShape, remove, request.thickness, 1e-6);
         if (!activeCad.isValid(result) || activeCad.getVolume(result) <= 0 || activeCad.getVolume(result) >= activeCad.getVolume(baseShape)) throw new Error("This wall thickness does not produce a valid inward shell. Try a smaller thickness.");
         const mesh = copyCadMesh(activeCad.tessellate(result, { linearDeflection: 0.035, angularDeflection: 0.15 }));
         const brep = activeCad.toBREP(result);

@@ -45,6 +45,28 @@ test("exports a compatible editable Layerling project", async ({ page }) => {
   expect(document.schema).toBe("com.layerling.project");
   expect(document.states.some((state: { notes?: Array<{ text: string }> }) => state.notes?.some((note) => note.text === "Check this face"))).toBe(true);
 });
+test("shells overlapping grouped boxes as one solid and restores the editable group on undo", async ({ page }) => {
+  for (let i = 0; i < 2; i++) {
+    await page.getByRole("button", { name: "Add shape", exact: true }).click();
+    await page.getByRole("button", { name: "Box", exact: true }).click();
+  }
+  for (let i = 0; i < 10; i++) await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Control+a");
+  await page.getByRole("button", { name: "Quick Group" }).click();
+  await expect.poll(async () => (await scene(page)).shapes[0].groupedCount).toBe(2);
+  const group = (await scene(page)).shapes;
+  expect(group[0].width).toBe(30);
+  await page.getByRole("button", { name: "Quick Shell" }).click();
+  await page.getByRole("button", { name: "Apply shell" }).click();
+  await expect(page.locator(".editor-toast")).toContainText("Shelled", { timeout: 15000 });
+  const result = (await scene(page)).shapes;
+  expect(result).toHaveLength(1);
+  expect(result[0]).toMatchObject({ width: 30, height: 20, depth: 20, groupedCount: 0 });
+  expect(result[0].cadBrepLength).toBeGreaterThan(0);
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(async () => (await scene(page)).shapes).toEqual(group);
+});
 test("shells a box in the browser worker and preserves exact CAD geometry", async ({ page }) => {
   test.setTimeout(90000);
   await page.getByRole("button", { name: "Add shape", exact: true }).click();

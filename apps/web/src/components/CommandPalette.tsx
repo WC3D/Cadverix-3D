@@ -8,7 +8,12 @@ export function CommandPalette({ commands }: { commands: Array<SearchableCommand
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [recent, setRecent] = useState<string[]>([]);
-  const open = () => { setQuery(""); if (!dialog.current?.open) dialog.current?.showModal(); input.current?.focus(); };
+  const open = () => {
+    setQuery("");
+    if (!dialog.current?.open) dialog.current?.showModal();
+    input.current?.focus();
+    dialog.current?.querySelector(".command-results")?.scrollTo(0, 0);
+  };
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault(); event.stopPropagation(); open(); }
@@ -39,7 +44,16 @@ export function CommandPalette({ commands }: { commands: Array<SearchableCommand
     }}>
       <header><strong>Search commands</strong><button type="button" aria-label="Close command search" onClick={() => dialog.current?.close()}>Close</button></header>
       <input ref={input} autoFocus aria-label="Find a tool, shape, or command" placeholder="Try fillet, box, mirror…" value={query} onChange={(event) => setQuery(event.target.value)} />
-      <div className="command-results">{results.map((command) => <button key={command.id} type="button" disabled={command.enabled === false} onClick={() => run(command)}><span>{command.label}</span><small>{command.group}{command.enabled === false ? " · unavailable in this context" : ""}</small></button>)}{!results.length ? <p role="status">No matching commands</p> : null}</div>
+      <div className="command-results">
+        {results.map((command) => (
+          <button key={command.id} type="button" disabled={command.enabled === false} onClick={() => run(command)}>
+            <span>{command.label}</span>
+            <small>{command.enabled === false ? command.requirement ?? `${command.group} · unavailable in this context`
+              : command.suggested && !query.trim() ? "For selection" : command.group}</small>
+          </button>
+        ))}
+        {!results.length ? <p role="status">No matching commands</p> : null}
+      </div>
     </dialog>
   </>;
 }

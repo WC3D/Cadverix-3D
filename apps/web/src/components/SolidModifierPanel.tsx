@@ -1,11 +1,20 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { MODIFIER_DEFAULTS, MODIFIER_LABELS, TEXTURE_PATTERNS, type ModifierFace, type ModifierJob, type ModifierOptions, type NewModifier, type TextureImage } from "@/lib/layerlingModifierTypes";
 
-export function SolidModifierPanel({ kind, faces, busy, canApply, error, previewInfo, onChange, onPreview, onApply, onClose }: {
+function faceName({ normal, kind }: ModifierFace) {
+  if (!normal) return kind;
+  if (Math.abs(normal.y) > 0.99) return normal.y > 0 ? "Top" : "Bottom";
+  if (Math.abs(normal.x) > 0.99) return normal.x > 0 ? "Right" : "Left";
+  if (Math.abs(normal.z) > 0.99) return normal.z > 0 ? "Front" : "Back";
+  return "Angled";
+}
+
+export function SolidModifierPanel({ kind, faces, faceId, onFace, busy, canApply, error, previewInfo, onChange, onPreview, onApply, onClose }: {
   kind: NewModifier; faces: ModifierFace[]; busy: boolean; canApply: boolean; error: string | null;
   previewInfo?: string;
-  onChange: () => void; onPreview: (job: ModifierJob) => void; onApply: () => void; onClose: () => void;
+  faceId?: number; onFace: (id?: number) => void;
+  onChange: (direction?: "in" | "out") => void; onPreview: (job: ModifierJob) => void; onApply: () => void; onClose: () => void;
 }) {
   const [options, setOptions] = useState<ModifierOptions>(() => structuredClone(MODIFIER_DEFAULTS));
   const [imageError, setImageError] = useState<string | null>(null);
@@ -13,9 +22,12 @@ export function SolidModifierPanel({ kind, faces, busy, canApply, error, preview
   const imageRun = useRef(0);
   useEffect(() => () => { imageRun.current++; }, []);
   const current = options[kind] as unknown as Record<string, unknown>;
+  const activeFace = faces.find(face => face.id === faceId);
+  const livePreview = useRef(false);
   const update = (key: string, value: unknown) => {
+    if (kind === "face" && canApply) livePreview.current = true;
     setOptions((old) => ({ ...old, [kind]: { ...old[kind], [key]: value } }));
-    onChange();
+    onChange(kind === "face" && key === "direction" && (value === "in" || value === "out") ? value : undefined);
   };
   const number = (key: string, label: string, min: number, max: number, step = 0.1) => <label key={key}>{label}<input aria-label={label} type="number" min={min} max={max} step={step} value={Number.isFinite(current[key]) ? current[key] as number : ""} onChange={(event) => update(key, event.target.valueAsNumber)} /></label>;
   const select = (key: string, label: string, choices: readonly string[]) => <label key={key}>{label}<select aria-label={label} value={current[key] as string} onChange={(event) => update(key, event.target.value)}>{choices.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>;
@@ -44,7 +56,7 @@ export function SolidModifierPanel({ kind, faces, busy, canApply, error, preview
     finally { if (run === imageRun.current) setImageLoading(false); }
   };
   const preview = () => {
-    let selected = options[kind];
+    let selected = kind === "face" ? { ...options.face, faceIds: faceId === undefined ? [] : [faceId] } : options[kind];
     if (kind === "texture" && options.texture.pattern === "text") {
       const canvas = document.createElement("canvas"); canvas.width = canvas.height = 256;
       const context = canvas.getContext("2d");
@@ -56,12 +68,22 @@ export function SolidModifierPanel({ kind, faces, busy, canApply, error, preview
     }
     onPreview({ kind, options: selected } as ModifierJob);
   };
+  const refreshPreview = useEffectEvent(() => {
+    if (faceId !== undefined && !busy && !canApply && !error) preview();
+  });
+  useEffect(() => {
+    if (!livePreview.current) return;
+    const timer = window.setTimeout(refreshPreview, 350);
+    return () => window.clearTimeout(timer);
+  }, [options.face]);
   const faceSelection = () => <fieldset className="modifier-face-list"><legend>CAD faces</legend>
-    {!faces.length ? <p>No faces loaded. Select one connected solid.</p> : faces.map((face) => {
-      const ids = current.faceIds as number[], checked = ids.includes(face.id);
-      const normal = face.normal;
-      const axis = normal ? Math.abs(normal.y) > 0.99 ? normal.y > 0 ? "Top" : "Bottom" : Math.abs(normal.x) > 0.99 ? normal.x > 0 ? "Right" : "Left" : Math.abs(normal.z) > 0.99 ? normal.z > 0 ? "Front" : "Back" : "Angled" : face.kind;
-      return <label key={face.id}><input type="checkbox" aria-label={`Face ${face.id}: ${axis}`} checked={checked} disabled={kind === "face" && face.kind !== "plane"} onChange={() => update("faceIds", kind === "face" ? checked ? [] : [face.id] : checked ? ids.filter((id) => id !== face.id) : [...ids, face.id])} /><span>#{face.id} {axis} · {face.area.toFixed(1)} mm² <small>X {face.center.x.toFixed(1)}, Y {face.center.z.toFixed(1)}, Z {face.center.y.toFixed(1)}</small></span></label>;
+    {!faces.length ? <p>{busy ? "Loading faces…" : "No faces loaded. Select one connected solid."}</p> : faces.map((face) => {
+      const ids = current.faceIds as number[], checked = kind === "face" ? faceId === face.id : ids.includes(face.id);
+      const axis = faceName(face);
+      return <label key={face.id}><input type="checkbox" aria-label={`Face ${face.id}: ${axis}`} checked={checked} disabled={kind === "face" && face.kind !== "plane"} onChange={() => {
+        if (kind === "face") onFace(checked ? undefined : face.id);
+        else update("faceIds", checked ? ids.filter((id) => id !== face.id) : [...ids, face.id]);
+      }} /><span>#{face.id} {axis} · {face.area.toFixed(1)} mm² <small>X {face.center.x.toFixed(1)}, Y {face.center.z.toFixed(1)}, Z {face.center.y.toFixed(1)}</small></span></label>;
     })}
   </fieldset>;
   return <aside className="modeling-tools solid-modifier-panel" role="region" aria-label={MODIFIER_LABELS[kind]} onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Escape") onClose(); }}>
@@ -95,10 +117,11 @@ export function SolidModifierPanel({ kind, faces, busy, canApply, error, preview
       </> : kind === "deleteFace" ? <>
         {faceSelection()}<p>Remove complete features such as holes or fillets. Adjacent faces must heal into a valid closed solid; arbitrary faces cannot always be removed.</p>
       </> : kind === "face" ? <>
+        <p role="status">{busy ? "Calculating…" : !activeFace ? "Click a flat face in the viewport or choose one below." : `${faceName(activeFace)} face #${faceId} · ${options.face.direction === "out" ? "Push outward" : "Pocket inward"}`}</p>
         {faceSelection()}{select("direction", "Face direction", ["out", "in"])}
         {number("depth", "Push / pocket depth (mm)", 0.2, 100)}{number("inset", "Face inset (mm)", 0, 50)}
         {check("separate", "Keep extrusion / hole as a separate editable body")}
-        <p>Choose one planar face. Faces with holes support zero inset.</p>
+        <p>Faces with holes support zero inset.</p>
       </> : kind === "simplify" ? <>
         {number("tolerance", "Maximum surface deviation (mm)", 0.001, 10, 0.01)}
         <p>Reduces mesh detail within this distance. Triangle count is a result, not a guarantee. Exact CAD data is replaced by the simplified mesh.</p>
@@ -117,7 +140,7 @@ export function SolidModifierPanel({ kind, faces, busy, canApply, error, preview
     {error ? <p role="alert">{error}</p> : null}
     {previewInfo ? <p role="status">{previewInfo}</p> : null}
     {imageError ? <p role="alert">{imageError}</p> : null}
-    <footer><button type="button" disabled={busy || imageLoading} onClick={preview}>{busy || imageLoading ? "Calculating…" : "Preview modifier"}</button><button type="button" disabled={busy || imageLoading || !canApply} onClick={onApply}>Apply modifier</button></footer>
+    <footer><button type="button" disabled={busy || imageLoading || (kind === "face" && faceId === undefined)} onClick={preview}>{busy || imageLoading ? "Calculating…" : "Preview modifier"}</button><button type="button" disabled={busy || imageLoading || !canApply} onClick={onApply}>Apply modifier</button></footer>
     <p>Preview does not save geometry. Apply creates one undo step. Cancel retains the original.</p>
   </aside>;
 }

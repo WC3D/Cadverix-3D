@@ -3,6 +3,50 @@ import { MODIFY_TOOL_GROUPS } from "../../apps/web/src/lib/modifyToolGroups";
 import { chooseModifyTool } from "./helpers/modifyTools";
 
 test.use({ viewport: { width: 2000, height: 1000 }, hasTouch: false, isMobile: false });
+test("viewport actions follow the picked face, edge session and body selection", async ({ page }) => {
+  await page.goto("/?editor=1");
+  const bar = page.getByRole("group", { name: "Selection actions" });
+  const quick = (name: string) => bar.getByRole("button", { name: `Quick ${name}`, exact: true });
+  await expect(bar).toHaveCount(0);
+  await page.getByRole("button", { name: "Add shape", exact: true }).click();
+  await page.getByRole("button", { name: "Box", exact: true }).click();
+  await page.getByRole("button", { name: "Center view on selection", exact: true }).click();
+  await quick("Pick face").click();
+  await page.locator(".workplane-wrap canvas").click();
+  await quick("Pivot here").click();
+  await expect(page.locator(".editor-toast")).toContainText("Face pivot set");
+  await quick("Fillet").click();
+  await expect(quick("Apply")).toBeDisabled();
+  await quick("All edges").click();
+  await expect(quick("Apply")).toBeEnabled({ timeout: 15000 });
+  await quick("Clear").click();
+  await expect(quick("Apply")).toBeDisabled();
+  await quick("Cancel").click();
+  await page.keyboard.press("h");
+  await quick("Make solid").click();
+  await expect(quick("Fillet")).toBeVisible();
+  await page.keyboard.press("Control+d");
+  await page.keyboard.press("Control+a");
+  await expect(quick("Fillet")).toHaveCount(0);
+  await quick("Align").click();
+  await expect(bar).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Align", exact: true })).toHaveCount(0);
+  await expect(page.locator(".align-overlay")).toBeVisible();
+});
+test("disabled Modify tools explain their selection requirements inline", async ({ page }) => {
+  await page.goto("/?editor=1");
+  for (const [group, name, hint] of [
+    ["Shape", "Fillet", "Select one unlocked solid"],
+    ["Transform", "Align", "Select two or more objects"],
+  ]) {
+    await page.getByRole("button", { name: `${group} tools`, exact: true }).click();
+    const tool = page.getByRole("button", { name, exact: true });
+    await expect(tool).toBeDisabled();
+    await expect(tool.getByText(hint)).toBeVisible();
+    await expect(tool).toHaveAccessibleDescription(hint);
+    await page.keyboard.press("Escape");
+  }
+});
 test("four Modify groups retain every tool, icon size and command-search access", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));

@@ -47,6 +47,46 @@ for (const [label, added, exact] of [
   expect(errors).toEqual([]);
 });
 
+test("viewport picking and the face list target the same surface for a pocket", async ({ page }) => {
+  await addBox(page);
+  await page.getByRole("button", { name: "Center view on selection" }).click();
+  await page.keyboard.press("5");
+  await page.getByRole("button", { name: "Quick Push / pocket" }).click();
+  const panel = page.getByRole("region", { name: "Push / pocket face" });
+  const top = panel.getByRole("checkbox", { name: /Face \d+: Top/ });
+  await expect(top).toBeEnabled();
+  const canvas = page.locator(".workplane-wrap canvas");
+  const before = await canvas.screenshot();
+  await canvas.hover();
+  await expect.poll(async () => (await canvas.screenshot()).equals(before)).toBe(false);
+  await canvas.click();
+  await expect(top).toBeChecked();
+  await expect(panel.getByRole("status")).toContainText("Push outward");
+  await panel.getByLabel("Face direction").selectOption("in");
+  await expect(panel.getByRole("status")).toContainText("Pocket inward");
+  await panel.getByRole("button", { name: "Preview modifier" }).click();
+  const apply = panel.getByRole("button", { name: "Apply modifier" });
+  await expect(apply).toBeEnabled();
+  await panel.getByLabel("Push / pocket depth (mm)").fill("3");
+  await expect(apply).toBeDisabled();
+  await expect(apply).toBeEnabled();
+  expect((await scene(page)).shapes[0].height).toBe(20);
+  await apply.click();
+  await expect.poll(async () => (await scene(page)).shapes[0].height).toBe(17);
+  expect((await scene(page)).shapes[0].elevation).toBe(0);
+});
+
+test("Pick face carries the chosen face into Push / pocket", async ({ page }) => {
+  await addBox(page);
+  await page.getByRole("button", { name: "Center view on selection" }).click();
+  await page.getByRole("button", { name: "Quick Pick face" }).click();
+  await page.locator(".workplane-wrap canvas").click();
+  await page.getByRole("button", { name: "Quick Push / pocket" }).click();
+  await expect(page.locator(".modifier-face-list input:checked")).toHaveCount(1);
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect((await scene(page)).shapes[0].kind).toBe("box");
+});
+
 test("invalid face deletion and cancel keep the original intact", async ({ page }) => {
   await addBox(page);
   const original = await scene(page);
