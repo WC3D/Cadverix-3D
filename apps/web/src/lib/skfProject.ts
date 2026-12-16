@@ -1204,10 +1204,16 @@ function validateSketchProfile(value: unknown, label: string) {
   if (profile.dimensions !== undefined && !Array.isArray(profile.dimensions)) throw new Error(`${label}.dimensions must be an array`);
   (profile.dimensions as unknown[] | undefined)?.forEach((rawDimension, index) => {
     const dimension = objectRecord(rawDimension, `${label}.dimensions[${index}]`);
+    if (dimension.labelOffset !== undefined) {
+      const key = `${label}.dimensions[${index}].labelOffset`;
+      const offset = objectRecord(dimension.labelOffset, key);
+      finiteNumber(offset.x, `${key}.x`);
+      finiteNumber(offset.z, `${key}.z`);
+    }
     const id = stringValue(dimension.id, `${label}.dimensions[${index}].id`);
     if (parameterIds.has(id)) throw new Error(`${label} contains duplicate parameter ID '${id}'`);
     parameterIds.add(id);
-    if (dimension.kind === "length") {
+    if (dimension.kind === "length" || dimension.kind === "diameter") {
       const segmentId = stringValue(dimension.segmentId, `${label}.dimensions[${index}].segmentId`);
       if (!segmentIds.has(segmentId)) throw new Error(`${label} contains a dimension with a missing segment reference`);
       if (finiteNumber(dimension.value, `${label}.dimensions[${index}].value`) <= 0) throw new Error(`${label} contains a non-positive dimension`);
@@ -1232,6 +1238,10 @@ function validateSketchProfile(value: unknown, label: string) {
       };
       validateAnchor(dimension.start, `${label}.dimensions[${index}].start`);
       validateAnchor(dimension.end, `${label}.dimensions[${index}].end`);
+      if (dimension.value !== undefined && (finiteNumber(dimension.value, `${label}.dimensions[${index}].value`) <= 0 ||
+          objectRecord(dimension.start, label).kind !== "point" || objectRecord(dimension.end, label).kind !== "point")) {
+        throw new Error(`${label} requires a positive driving distance between endpoints`);
+      }
     } else {
       throw new Error(`${label}.dimensions[${index}] has an unknown dimension kind`);
     }

@@ -6,7 +6,8 @@ export function treatSketchCorner(profile: SketchProfile, pointId: string, kind:
   const edges = profile.segments.filter((segment) => segment.startId === pointId || segment.endId === pointId);
   if (!corner || corner.projectionId || edges.length !== 2 || edges.some((edge) => edge.projectionId || (edge.kind && edge.kind !== "line"))) throw new Error("Choose an unlinked corner joining exactly two straight segments");
   const affected = new Set(edges.map((edge) => edge.id));
-  if (profile.constraints?.some((c) => c.kind === "fixed" ? c.pointId === pointId : affected.has(c.segmentId)) || profile.dimensions?.some((d) => d.kind === "length" && affected.has(d.segmentId))) throw new Error("Remove constraints and driving lengths from this corner before treating it");
+  // Shortening each segment along its own axis preserves horizontal and vertical constraints.
+  if (profile.constraints?.some((c) => c.kind === "fixed" && c.pointId === pointId) || profile.dimensions?.some((d) => d.kind === "length" && affected.has(d.segmentId))) throw new Error("Release the fixed corner and remove adjoining driving lengths before treating it");
   if (profile.dimensions?.some((d) => d.kind === "distance" && [d.start, d.end].some((a) => a.kind === "point" ? a.pointId === pointId : a.kind === "midpoint" ? affected.has(a.segmentId) : affected.has(a.firstSegmentId) || affected.has(a.secondSegmentId)))) throw new Error("Remove measurements attached to this corner before treating it");
   if (!Number.isFinite(amount) || amount <= 0) throw new Error("Enter a positive radius or chamfer distance");
   const ends = edges.map((edge) => profile.points.find((point) => point.id === (edge.startId === pointId ? edge.endId : edge.startId))!);

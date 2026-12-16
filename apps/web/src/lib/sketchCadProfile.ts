@@ -434,7 +434,7 @@ export function cadSketchProfileForRegions(profile: SketchProfile, regionIds?: r
     points: profile.points.filter((point) => pointIds.has(point.id)),
     segments,
     constraints: profile.constraints?.filter((constraint) => constraint.kind === "fixed" ? pointIds.has(constraint.pointId) : segmentIds.has(constraint.segmentId)),
-    dimensions: profile.dimensions?.filter((dimension) => dimension.kind === "length"
+    dimensions: profile.dimensions?.filter((dimension) => dimension.kind !== "distance"
       ? segmentIds.has(dimension.segmentId)
       : anchorIncluded(dimension.start) && anchorIncluded(dimension.end)),
   };

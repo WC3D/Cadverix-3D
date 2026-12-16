@@ -1,7 +1,42 @@
 import { createLocalId } from "@/lib/localIds";
-import type { SketchPoint, SketchSegment } from "@/types/sketchforge";
+import type { SketchPoint, SketchProfile, SketchSegment } from "@/types/sketchforge";
 
 const CIRCLE_BEZIER_KAPPA = 0.5522847498307936;
+
+// Existing sketches store circles as four cubic quarters, including rotated and mirrored copies.
+export function sketchCircles(profile: SketchProfile) {
+  const points = new Map(profile.points.map(p => [p.id, p]));
+  const outgoing = new Map(profile.segments.filter(s => s.kind === "bezier" && !s.projectionId).map(s => [s.startId, s]));
+  const circles = new Map<string, { center: { x: number; z: number }; diameter: number; segments: SketchSegment[]; points: SketchPoint[] }>();
+  for (const first of outgoing.values()) {
+    if (circles.has(first.id)) continue;
+    const segments = [first];
+    while (segments.length < 4) {
+      const next = outgoing.get(segments.at(-1)!.endId);
+      if (!next || segments.includes(next)) break;
+      segments.push(next);
+    }
+    if (segments.length !== 4 || segments[3].endId !== first.startId) continue;
+    const ring = segments.map(s => points.get(s.startId)).filter((p): p is SketchPoint => !!p && !p.projectionId);
+    if (ring.length !== 4) continue;
+    const [a, b, c] = ring;
+    const center = { x: (a.x + c.x) / 2, z: (a.z + c.z) / 2 };
+    const diameter = Math.hypot(a.x - c.x, a.z - c.z);
+    if (diameter < 1e-6) continue;
+    const sign = Math.sign((a.x - center.x) * (b.z - center.z) - (a.z - center.z) * (b.x - center.x));
+    const close = (p: { x: number; z: number } | undefined, x: number, z: number) =>
+      p && Math.hypot(p.x - x, p.z - z) < diameter * 1e-5;
+    if (!sign || !ring.every((p, i) => {
+      const dx = sign * (center.z - p.z), dz = sign * (p.x - center.x);
+      return close(ring[(i + 1) % 4], center.x + dx, center.z + dz)
+        && close(p.handleOut, p.x + dx * CIRCLE_BEZIER_KAPPA, p.z + dz * CIRCLE_BEZIER_KAPPA)
+        && close(p.handleIn, p.x - dx * CIRCLE_BEZIER_KAPPA, p.z - dz * CIRCLE_BEZIER_KAPPA);
+    })) continue;
+    const circle = { center, diameter, segments, points: ring };
+    segments.forEach(s => circles.set(s.id, circle));
+  }
+  return circles;
+}
 
 export function circleFromPoints(
   mode: "center-radius" | "diameter",

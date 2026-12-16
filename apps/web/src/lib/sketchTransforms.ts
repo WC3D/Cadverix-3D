@@ -198,7 +198,7 @@ export function transformSketchSelection(
     }
 
     for (const dimension of profile.dimensions ?? []) {
-      if (dimension.kind === "length") {
+      if (dimension.kind !== "distance") {
         const segmentId = segmentIdMap.get(dimension.segmentId);
         if (!segmentId) continue;
         copiedDimensions.push({ ...dimension, id: createId("sketch-length"), segmentId });
@@ -219,7 +219,7 @@ export function transformSketchSelection(
       };
       const start = remapAnchor(dimension.start);
       const end = remapAnchor(dimension.end);
-      if (start && end) copiedDimensions.push({ id: createId("sketch-distance"), kind: "distance", start, end });
+      if (start && end) copiedDimensions.push({ ...dimension, id: createId("sketch-distance"), start, end });
     }
 
     for (const image of sourceImages) {

@@ -43,9 +43,6 @@ import { PCBWorkspaceSettingsModal } from "./PCBWorkspaceSettingsModal";
 import { InlineCircuitPartSymbol as CircuitPartSymbol } from "./InlineCircuitPartSymbol";
 import {
   ToolbarAlignIcon,
-  ToolbarBoard3DIcon,
-  ToolbarBoardDrawIcon,
-  ToolbarBoardFitIcon,
   ToolbarCopyIcon,
   ToolbarDuplicateIcon,
   ToolbarHideSelectedIcon,
@@ -57,7 +54,11 @@ import {
   ToolbarTrashIcon,
   ToolbarUndoIcon,
   ToolbarVectorExportIcon,
-} from "./icons";
+} from "@/components/icons";
+import {
+  Box as ToolbarBoard3DIcon, PenTool as ToolbarBoardDrawIcon, Scan as ToolbarBoardFitIcon,
+  Cable, CircuitBoard, FlipHorizontal2, Focus, ListChecks, Network, Unplug, Waypoints,
+} from "lucide-react";
 
 type ToolIcon = ComponentType;
 type PinSide = "left" | "right";
@@ -90,8 +91,7 @@ type ToolbarAction =
 type ToolDefinition = {
   label: string;
   action: ToolbarAction;
-  Icon?: ToolIcon;
-  artwork?: string;
+  Icon: ToolIcon;
   shortcut?: string;
 };
 
@@ -275,24 +275,24 @@ const toolGroups: ToolGroup[] = [
   },
   {
     label: "Components",
-    tools: [{ label: "Add Part", action: "add-part", artwork: "add-part", shortcut: "A" }],
+    tools: [{ label: "Add Part", action: "add-part", Icon: CircuitBoard, shortcut: "A" }],
   },
   {
     label: "Connect",
     tools: [
-      { label: "Wire", action: "wire", artwork: "wire", shortcut: "W" },
-      { label: "Junction", action: "junction", artwork: "junction", shortcut: "J" },
-      { label: "Disconnect", action: "disconnect", artwork: "disconnect", shortcut: "X" },
+      { label: "Wire", action: "wire", Icon: Cable, shortcut: "W" },
+      { label: "Junction", action: "junction", Icon: Waypoints, shortcut: "J" },
+      { label: "Disconnect", action: "disconnect", Icon: Unplug, shortcut: "X" },
     ],
   },
   {
     label: "Visibility",
     tools: [
       { label: "Hide/Show", action: "hide", Icon: ToolbarHideSelectedIcon, shortcut: "H" },
-      { label: "Isolate", action: "isolate", artwork: "isolate", shortcut: "I" },
+      { label: "Isolate", action: "isolate", Icon: Focus, shortcut: "I" },
     ],
   },
-  { label: "Modify", tools: [{ label: "Flip", action: "flip", artwork: "flip", shortcut: "F" }] },
+  { label: "Modify", tools: [{ label: "Flip", action: "flip", Icon: FlipHorizontal2, shortcut: "F" }] },
   {
     label: "Arrange",
     tools: [
@@ -302,8 +302,8 @@ const toolGroups: ToolGroup[] = [
   {
     label: "Inspect",
     tools: [
-      { label: "Net", action: "net", artwork: "net", shortcut: "N" },
-      { label: "Check", action: "check", artwork: "check", shortcut: "C" },
+      { label: "Net", action: "net", Icon: Network, shortcut: "N" },
+      { label: "Check", action: "check", Icon: ListChecks, shortcut: "C" },
     ],
   },
   {
@@ -1355,7 +1355,7 @@ function RibbonTool({
   disabled?: boolean;
   onActivate: (tool: ToolDefinition, event: ReactPointerEvent<HTMLButtonElement>) => void;
 }) {
-  const { label, Icon, artwork, shortcut } = tool;
+  const { label, Icon, shortcut } = tool;
   return (
     <button
       className={`ribbon-tool ${active ? "active" : ""}`}
@@ -1366,7 +1366,7 @@ function RibbonTool({
       onPointerDown={(event) => onActivate(tool, event)}
     >
       <span className="ribbon-tool-art" aria-hidden="true">
-        {Icon ? <Icon /> : <img className={`pcb-generated-icon pcb-generated-icon-${artwork}`} src={`/assets/pcb/${artwork}.png`} alt="" draggable={false} />}
+        <Icon />
       </span>
       <span className="ribbon-tool-label">{label}</span>
     </button>

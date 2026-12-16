@@ -13,9 +13,9 @@ import { WORKPLANE_MAJOR_GRID_INTERVAL } from "@/lib/workplaneGrid";
 import { closestPointOnSketchSegment, type SketchSegmentPlacement } from "@/lib/sketchPointRefinement";
 import { isSketchPanGesture } from "@/lib/sketchPointerControls";
 import { mirrorSign, resizedImportedMeshPositions } from "@/lib/workplaneShapes";
-import { circleFromPoints } from "@/lib/sketchCircles";
+import { circleFromPoints, sketchCircles } from "@/lib/sketchCircles";
 import { arcFromThreePoints, arcSketchGeometry } from "@/lib/sketchArcs";
-import { moveConstrainedSketchPoint } from "@/lib/sketchConstraints";
+import { fullyConstrainedLines, moveConstrainedSketchPoint } from "@/lib/sketchConstraints";
 import { rectFromPoints } from "@/lib/sketchRectangles";
 import { polygonFromPoints } from "@/lib/sketchPolygons";
 import { cadSketchSelectableRegions } from "@/lib/sketchCadProfile";
@@ -104,13 +104,13 @@ type SketchWorkspaceProps = {
   onMovePoints: (ids: string[], delta: { x: number; z: number }) => void;
   onTransformPoints: (points: SketchPoint[], message?: string) => void;
   onMoveHandle: (id: string, handle: "in" | "out", point: { x: number; z: number }) => void;
-  onMoveDimension: (segmentId: string, offset: { x: number; z: number }) => void;
+  onMoveDimension: (dimensionId: string, offset: { x: number; z: number }) => void;
   onInsertPoint: (segmentId: string, point: { x: number; z: number }, amount: number) => void;
   onSetPointMode: (id: string, mode: "corner" | "smooth" | "split") => void;
   onTogglePointFixed: (id: string) => void;
   onToggleSegmentConstraint: (id: string, kind: "horizontal" | "vertical") => void;
-  onSetSegmentLength: (id: string, value: number | null) => void;
-  onAddDistanceDimension: (start: SketchDimensionAnchor, end: SketchDimensionAnchor) => void;
+  onSetSegmentLength: (id: string, value: number | null) => boolean;
+  onAddDistanceDimension: (start: SketchDimensionAnchor, end: SketchDimensionAnchor, value?: number) => boolean;
   onDeleteDimension: (id: string) => void;
   onClearMeasurement: () => void;
   onTextSubmit: (text: string) => void;
@@ -127,7 +127,7 @@ type PointerAction =
   | { kind: "move-selection"; pointerId: number; origin: { x: number; z: number }; current: { x: number; z: number }; startPoints: SketchPoint[] }
   | { kind: "resize-selection"; pointerId: number; handle: ResizeHandle; current: { x: number; z: number }; startPoints: SketchPoint[]; bounds: SelectionBounds }
   | { kind: "move-handle"; pointerId: number; pointId: string; handle: "in" | "out"; current: { x: number; z: number } }
-  | { kind: "move-dimension"; pointerId: number; segmentId: string; origin: { x: number; z: number }; current: { x: number; z: number }; grabOffset: { x: number; z: number } }
+  | { kind: "move-dimension"; pointerId: number; dimensionId: string; origin: { x: number; z: number }; current: { x: number; z: number }; grabOffset: { x: number; z: number }; midpoint: { x: number; z: number } }
   | { kind: "pan"; pointerId: number; clientX: number; clientY: number }
   | { kind: "marquee"; pointerId: number; origin: { x: number; z: number }; current: { x: number; z: number } }
   | { kind: "move-image"; pointerId: number; imageId: string; origin: { x: number; z: number }; current: { x: number; z: number }; start: SketchImage }
@@ -527,8 +527,12 @@ export function SketchWorkspace({
   const [pendingDimensionAnchor, setPendingDimensionAnchor] = useState<SketchDimensionAnchorCandidate | null>(null);
   const [arcPoints, setArcPoints] = useState<{ x: number; z: number }[]>([]);
   const [arcError, setArcError] = useState("");
-  const [dimensionEdit, setDimensionEdit] = useState<{ segmentId: string; draft: string; original: number; error: boolean } | null>(null);
-  useEffect(() => setDimensionEdit(null), [tool]);
+  const [referenceMode, setReferenceMode] = useState(false);
+  const [dimensionEdit, setDimensionEdit] = useState<{
+    target: { kind: "length" | "diameter"; segmentId: string } | { kind: "distance"; start: SketchDimensionAnchor; end: SketchDimensionAnchor };
+    position: { x: number; z: number }; draft: string; original: number; error?: string;
+  } | null>(null);
+  useEffect(() => { setDimensionEdit(null); setReferenceMode(false); setPendingDimensionAnchor(null); }, [tool]);
   useEffect(() => { setArcPoints([]); setArcError(""); }, [tool, profile]);
   useEffect(() => {
     const cancel = (event: KeyboardEvent) => {
@@ -630,7 +634,17 @@ export function SketchWorkspace({
   }, [pointerAction, profile.images]);
   const pointById = useMemo(() => new Map(displayProfile.points.map((point) => [point.id, point])), [displayProfile.points]);
   const paths = useMemo(() => orderedPaths(displayProfile), [displayProfile]);
-  const dimensionAnchorCandidates = useMemo(() => tool === "dimension" ? sketchDimensionAnchorCandidates(displayProfile) : [], [displayProfile, tool]);
+  const circles = useMemo(() => sketchCircles(displayProfile), [displayProfile]);
+  const circlePointIds = useMemo(() => new Set(displayProfile.segments.filter(s => circles.has(s.id)).map(s => s.startId)), [circles, displayProfile.segments]);
+  const isCirclePoint = (anchor: SketchDimensionAnchor) => anchor.kind === "point" && circlePointIds.has(anchor.pointId);
+  const circlePointSelected = pendingDimensionAnchor && isCirclePoint(pendingDimensionAnchor.anchor);
+  const referenceDistance = referenceMode || circlePointSelected;
+  const fullyConstrained = useMemo(() => fullyConstrainedLines(profile), [profile]);
+  const dimensionAnchorCandidates = useMemo(() => tool !== "dimension" ? [] : referenceMode
+    ? sketchDimensionAnchorCandidates(displayProfile)
+    : displayProfile.points.filter(p => !p.projectionId).map((p): SketchDimensionAnchorCandidate => ({
+      ...p, kind: "point", anchor: { kind: "point", pointId: p.id }, label: "Endpoint",
+    })), [displayProfile, tool, referenceMode]);
   const regions = useMemo(() => {
     if (operation !== "extrude") return [];
     try {
@@ -656,12 +670,10 @@ export function SketchWorkspace({
   const isSegmentSelected = (id: string) => selected?.kind === "segment" ? selected.id === id : selected?.kind === "multiple" ? selected.segmentIds.includes(id) : false;
   const gridStep = clamp(workspace.gridBlockSize, 1, 200);
   useEffect(() => {
-    if (tool !== "dimension") setPendingDimensionAnchor(null);
-  }, [tool]);
-  useEffect(() => {
     if (pendingDimensionAnchor && !dimensionAnchorCandidates.some((candidate) => candidate.id === pendingDimensionAnchor.id)) setPendingDimensionAnchor(null);
   }, [dimensionAnchorCandidates, pendingDimensionAnchor]);
   const chooseDimensionAnchor = (candidate: SketchDimensionAnchorCandidate) => {
+    setDimensionEdit(null);
     if (!pendingDimensionAnchor) {
       setPendingDimensionAnchor(candidate);
       return;
@@ -670,7 +682,16 @@ export function SketchWorkspace({
       setPendingDimensionAnchor(null);
       return;
     }
-    onAddDistanceDimension(pendingDimensionAnchor.anchor, candidate.anchor);
+    const start = pendingDimensionAnchor.anchor, end = candidate.anchor;
+    // Moving a single Bézier quarter point would deform the circle.
+    if (referenceDistance || isCirclePoint(end)) onAddDistanceDimension(start, end);
+    else if (start.kind === "point" && end.kind === "point") {
+      const segment = displayProfile.segments.find(s => (!s.kind || s.kind === "line") &&
+        ((s.startId === start.pointId && s.endId === end.pointId) || (s.endId === start.pointId && s.startId === end.pointId)));
+      const value = Math.hypot(candidate.x - pendingDimensionAnchor.x, candidate.z - pendingDimensionAnchor.z);
+      if (segment) editDimension(segment, value);
+      else editDistance(start, end, value, pendingDimensionAnchor, candidate);
+    }
     setPendingDimensionAnchor(null);
   };
   const verticalLines = useMemo(() => {
@@ -938,15 +959,11 @@ export function SketchWorkspace({
     } else if (action.kind === "move-handle") {
       onMoveHandle(action.pointId, action.handle, action.current);
     } else if (action.kind === "move-dimension") {
-      if (Math.hypot(action.current.x - action.origin.x, action.current.z - action.origin.z) > screenUnit * 0.5) {
-        const segment = profile.segments.find((candidate) => candidate.id === action.segmentId);
-        const dimension = segment ? segmentDimension(segment, pointById) : null;
-        if (dimension) {
-          onMoveDimension(action.segmentId, {
-            x: action.current.x + action.grabOffset.x - dimension.midpoint.x,
-            z: action.current.z + action.grabOffset.z - dimension.midpoint.z,
-          });
-        }
+      if (Math.hypot(action.current.x - action.origin.x, action.current.z - action.origin.z) > screenUnit * 3) {
+        onMoveDimension(action.dimensionId, {
+          x: action.current.x + action.grabOffset.x - action.midpoint.x,
+          z: action.current.z + action.grabOffset.z - action.midpoint.z,
+        });
       }
     } else if (action.kind === "move-image") {
       onUpdateImage(action.imageId, {
@@ -987,6 +1004,33 @@ export function SketchWorkspace({
     );
   })() : null;
   const labelOffset = 22 * screenUnit;
+  const dimensionDrag = (dimensionId: string, midpoint: { x: number; z: number }, initial: { x: number; z: number }) => {
+    const action = pointerAction?.kind === "move-dimension" && pointerAction.dimensionId === dimensionId ? pointerAction : null;
+    const position = action ? { x: action.current.x + action.grabOffset.x, z: action.current.z + action.grabOffset.z } : initial;
+    const onPointerDown = (event: ReactPointerEvent<SVGGElement>) => {
+      if (isPanGesture(event)) return beginPan(event);
+      if (event.button !== 0) return;
+      if (tool === "erase") {
+        event.preventDefault();
+        event.stopPropagation();
+        onDeleteDimension(dimensionId);
+        return;
+      }
+      const point = pointFromEvent(event, false);
+      if (!point) return;
+      beginEntityDrag(event, {
+        kind: "move-dimension", dimensionId, midpoint, pointerId: event.pointerId, origin: point, current: point,
+        grabOffset: { x: initial.x - point.x, z: initial.z - point.z },
+      });
+    };
+    return {
+      position, dragging: !!action,
+      props: {
+        onPointerDown, transform: `translate(${position.x} ${position.z})`,
+        pointerEvents: tool === "select" || tool === "dimension" || tool === "erase" ? "auto" : "none",
+      },
+    };
+  };
   const dimensionPosition = (segment: SketchSegment, midpoint: { x: number; z: number }) => {
     const start = pointById.get(segment.startId)!;
     const end = pointById.get(segment.endId)!;
@@ -1027,21 +1071,32 @@ export function SketchWorkspace({
     () => new Map(referenceGeometryRuntime ? referenceShapes.filter((shape) => !shape.hidden && shape.importedMesh).map((shape) => [shape.id, importedMeshFootprint(shape, referenceGeometryRuntime)]) : []),
     [referenceShapes, referenceGeometryRuntime],
   );
-  const editDimension = (segment: SketchSegment, value: number) => {
-    if (segment.projectionId || segment.kind && segment.kind !== "line") return;
-    setDimensionEdit({ segmentId: segment.id, draft: formatDimension(value, workspace.accuracy), original: value, error: false });
+  const editDistance = (start: SketchDimensionAnchor, end: SketchDimensionAnchor, value: number, a: { x: number; z: number }, b: { x: number; z: number }, position?: { x: number; z: number }) => {
+    setDimensionEdit({ target: { kind: "distance", start, end }, draft: formatDimension(value, workspace.accuracy), original: value,
+      position: position ?? { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 - labelOffset } });
+  };
+  const editDimension = (segment: SketchSegment, value: number, position?: { x: number; z: number }) => {
+    const circle = circles.get(segment.id);
+    const dimension = segmentDimension(segment, pointById);
+    if (!dimension || segment.projectionId || (!circle && segment.kind && segment.kind !== "line")) return;
+    const original = circle?.diameter ?? value;
+    setPendingDimensionAnchor(null);
+    setDimensionEdit({ target: { kind: circle ? "diameter" : "length", segmentId: segment.id },
+      position: position ?? (circle ? { x: circle.center.x, z: circle.center.z - circle.diameter / 2 - labelOffset } : dimensionPosition(segment, dimension.midpoint)),
+      draft: formatDimension(original, workspace.accuracy), original });
   };
   const commitDimensionEdit = () => {
     if (!dimensionEdit) return;
     const value = dimensionEdit.draft === formatDimension(dimensionEdit.original, workspace.accuracy)
       ? dimensionEdit.original
       : displayToMillimeters(parseMeasurementInput(dimensionEdit.draft), workspace);
-    if (!Number.isFinite(value) || value <= 0) {
-      setDimensionEdit({ ...dimensionEdit, error: true });
+    if (!Number.isFinite(value) || value <= 0.000001) {
+      setDimensionEdit({ ...dimensionEdit, error: `Enter a positive ${dimensionEdit.target.kind}` });
       return;
     }
-    onSetSegmentLength(dimensionEdit.segmentId, value);
-    setDimensionEdit(null);
+    const target = dimensionEdit.target;
+    const ok = target.kind === "distance" ? onAddDistanceDimension(target.start, target.end, value) : onSetSegmentLength(target.segmentId, value);
+    setDimensionEdit(ok ? null : { ...dimensionEdit, error: "Conflicts with constraints" });
   };
 
   return (
@@ -1069,9 +1124,23 @@ export function SketchWorkspace({
         </select></label>
         <small>Edit the sketch to change the cross-section. Finish sketch applies this feature.</small>
       </section> : null}
+      {tool === "measure" && (
+        <div className="sketch-dimension-status sketch-measure-hint" role="status">
+          <strong>Measure · Temporary</strong>
+          <div>{pendingMeasurementStart ? "Choose the second point." : measurement ? "Switch tools to clear this measurement." : "Pick two points. Geometry stays unchanged."}</div>
+        </div>
+      )}
       {tool === "dimension" ? (
         <div className="sketch-dimension-status">
-          {pendingDimensionAnchor ? `First anchor: ${pendingDimensionAnchor.label}. Choose the second anchor.` : "Choose two endpoints, midpoints, or intersections."}
+          <strong>Smart Dimension · {referenceDistance ? "Saved reference" : "Drives geometry"}</strong>
+          {circlePointSelected ? "Pick another point to save a reference distance."
+            : pendingDimensionAnchor ? `First anchor: ${pendingDimensionAnchor.label}. Choose the second anchor.`
+            : referenceMode ? "Choose two endpoints, midpoints, or intersections."
+            : "Click a line, a circle edge for Ø, or two points."}
+          <label><input type="checkbox" checked={referenceMode} onChange={event => {
+            setReferenceMode(event.target.checked); setPendingDimensionAnchor(null); setDimensionEdit(null);
+          }} /> Reference only</label>
+          <div role="status">{referenceDistance ? "Updates with geometry without changing it." : `Saved with sketch · ${fullyConstrained.size} fully constrained ${fullyConstrained.size === 1 ? "line" : "lines"} (green)`}</div>
         </div>
       ) : null}
       <SketchRevolvePreview positions={operation === "revolve" ? revolvePreviewPositions : extrusionPreviewPositions} bodies={previewBodies} operation={operation} planeName={planeName} />
@@ -1343,6 +1412,7 @@ export function SketchWorkspace({
             {displayProfile.segments.map((segment) => (
               <path
                 data-sketch-entity="segment"
+                data-fully-constrained={fullyConstrained.has(segment.id) || undefined}
                 className={`${isSegmentSelected(segment.id) ? "selected" : ""} ${horizontalSegmentIds.has(segment.id) || verticalSegmentIds.has(segment.id) || dimensionBySegmentId.has(segment.id) ? "constrained" : ""} ${segment.projectionId ? "projected" : ""}`}
                 key={segment.id}
                 d={segmentData(segment, pointById)}
@@ -1364,6 +1434,11 @@ export function SketchWorkspace({
                   event.stopPropagation();
                   if (isPanGesture(event)) beginPan(event);
                   else if (tool === "erase") onDeleteSegment(segment.id);
+                  else if (event.button === 0 && tool === "dimension" && !referenceMode) {
+                    const dimension = segmentDimension(segment, pointById);
+                    if (dimension && (circles.has(segment.id) || !segment.kind || segment.kind === "line")) editDimension(segment, dimension.length);
+                    else onSelectSegment(segment.id);
+                  }
                   else if (event.button === 0 && (tool === "trim" || tool === "extend") && point) onTrimExtend(segment.id, point, tool);
                   else if (event.button === 0 && tool === "refine" && point) {
                     const start = pointById.get(segment.startId);
@@ -1397,34 +1472,44 @@ export function SketchWorkspace({
           ) : null}
           <g className="sketch-segment-dimensions">
             {(profile.dimensions ?? []).map((storedDimension) => {
-              if (storedDimension.kind === "distance") {
-                const start = sketchDimensionAnchorPoint(displayProfile, storedDimension.start);
-                const end = sketchDimensionAnchorPoint(displayProfile, storedDimension.end);
-                const value = sketchDistanceDimensionValue(displayProfile, storedDimension.start, storedDimension.end);
+              if (storedDimension.kind !== "length") {
+                const circle = storedDimension.kind === "diameter" ? circles.get(storedDimension.segmentId) : null;
+                const start = storedDimension.kind === "distance" ? sketchDimensionAnchorPoint(displayProfile, storedDimension.start) : circle?.points[0];
+                const end = storedDimension.kind === "distance" ? sketchDimensionAnchorPoint(displayProfile, storedDimension.end) : circle?.points[2];
+                const value = storedDimension.kind === "distance" ? sketchDistanceDimensionValue(displayProfile, storedDimension.start, storedDimension.end) : storedDimension.value;
                 if (!start || !end || value === null) return null;
                 const deltaX = end.x - start.x;
                 const deltaZ = end.z - start.z;
                 const length = Math.max(0.000001, Math.hypot(deltaX, deltaZ));
-                const position = {
-                  x: (start.x + end.x) / 2 + deltaZ / length * labelOffset,
-                  z: (start.z + end.z) / 2 - deltaX / length * labelOffset,
+                const midpoint = circle?.center ?? { x: (start.x + end.x) / 2, z: (start.z + end.z) / 2 };
+                const offset = storedDimension.labelOffset ?? (circle
+                  ? { x: 0, z: -circle.diameter / 2 - labelOffset }
+                  : { x: deltaZ / length * labelOffset, z: -deltaX / length * labelOffset });
+                const drag = dimensionDrag(storedDimension.id, midpoint, { x: midpoint.x + offset.x, z: midpoint.z + offset.z });
+                const label = `${circle ? "Ø " : ""}${formatDimension(value, workspace.accuracy)}`;
+                const editable = storedDimension.value !== undefined && (tool === "select" || tool === "dimension");
+                const edit = () => {
+                  if (!editable) return;
+                  if (storedDimension.kind === "distance") editDistance(storedDimension.start, storedDimension.end, value, start, end, drag.position);
+                  else if (circle) editDimension(circle.segments[0], value, drag.position);
                 };
-                const label = formatDimension(value, workspace.accuracy);
                 const pill = dimensionPillSize(label, screenUnit, 18);
                 return (
                   <g className="sketch-distance-dimension" key={storedDimension.id}>
                     <line x1={start.x} y1={start.z} x2={end.x} y2={end.z} pointerEvents="none" />
+                    {(storedDimension.labelOffset || drag.dragging) && (
+                      <line x1={midpoint.x} y1={midpoint.z} x2={drag.position.x} y2={drag.position.z} pointerEvents="none" />
+                    )}
                     <g
                       data-sketch-entity="dimension"
-                      className="reference"
-                      transform={`translate(${position.x} ${position.z})`}
-                      pointerEvents={tool === "erase" ? "auto" : "none"}
-                      onPointerDown={(event) => {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        if (event.button === 0 && tool === "erase") onDeleteDimension(storedDimension.id);
-                      }}
+                      className={`${storedDimension.value === undefined ? "reference" : "driving"} movable ${drag.dragging ? "dragging" : ""}`}
+                      role={editable ? "button" : undefined} tabIndex={editable ? 0 : undefined}
+                      aria-label={editable ? `Edit ${storedDimension.kind} ${label}` : undefined}
+                      onDoubleClick={edit}
+                      onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); edit(); } }}
+                      {...drag.props}
                     >
+                      <title>{editable ? "Drag to reposition · double-click to edit" : "Reference only · drag to reposition"}</title>
                       <rect x={-pill.width / 2} y={-pill.height / 2} width={pill.width} height={pill.height} rx={pill.radius} />
                       <text y={5 * screenUnit} fontSize={13 * screenUnit}>{label}</text>
                     </g>
@@ -1437,51 +1522,19 @@ export function SketchWorkspace({
               const label = formatDimension(storedDimension.value, workspace.accuracy);
               const pill = dimensionPillSize(label, screenUnit, 18);
               const defaultPosition = dimensionPosition(segment, dimension.midpoint);
-              const action = pointerAction?.kind === "move-dimension" && pointerAction.segmentId === segment.id ? pointerAction : null;
-              const position = action ? {
-                x: action.current.x + action.grabOffset.x,
-                z: action.current.z + action.grabOffset.z,
-              } : defaultPosition;
+              const drag = dimensionDrag(storedDimension.id, dimension.midpoint, defaultPosition);
               return (
                 <g key={storedDimension.id}>
-                <SketchDimensionGuides start={pointById.get(segment.startId)!} end={pointById.get(segment.endId)!} position={position} screenUnit={screenUnit} />
+                <SketchDimensionGuides start={pointById.get(segment.startId)!} end={pointById.get(segment.endId)!} position={drag.position} screenUnit={screenUnit} />
                 <g
                   data-sketch-entity="dimension"
-                  className={`driving movable ${action ? "dragging" : ""}`}
-                  transform={`translate(${position.x} ${position.z})`}
+                  className={`driving movable ${drag.dragging ? "dragging" : ""}`}
                   role="button"
                   aria-label={`Edit length ${label}`}
                   tabIndex={tool === "select" || tool === "dimension" ? 0 : -1}
                   onDoubleClick={(event) => { event.stopPropagation(); if (tool === "select" || tool === "dimension") editDimension(segment, storedDimension.value); }}
                   onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); editDimension(segment, storedDimension.value); } }}
-                  pointerEvents={tool === "select" || tool === "dimension" || tool === "erase" ? "auto" : "none"}
-                  onPointerDown={(event) => {
-                    if (isPanGesture(event)) {
-                      beginPan(event);
-                      return;
-                    }
-                    if (event.button !== 0 || tool !== "select" && tool !== "dimension" && tool !== "erase") return;
-                    if (tool === "erase") {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      onDeleteDimension(storedDimension.id);
-                      return;
-                    }
-                    const point = pointFromEvent(event, false);
-                    if (!point) return;
-                    event.preventDefault();
-                    event.stopPropagation();
-                    onSelectSegment(segment.id);
-                    if (tool === "dimension") return;
-                    beginEntityDrag(event, {
-                      kind: "move-dimension",
-                      pointerId: event.pointerId,
-                      segmentId: segment.id,
-                      origin: point,
-                      current: point,
-                      grabOffset: { x: defaultPosition.x - point.x, z: defaultPosition.z - point.z },
-                    });
-                  }}
+                  {...drag.props}
                 >
                   <title>Double-click to edit length · drag to reposition</title>
                   <rect x={-pill.width / 2} y={-pill.height / 2} width={pill.width} height={pill.height} rx={pill.radius} />
@@ -1493,7 +1546,7 @@ export function SketchWorkspace({
           </g>
           <g className="sketch-segment-dimensions">
             {selected?.kind === "multiple" ? null : displayProfile.segments
-              .filter((segment) => !segment.projectionId && (!segment.kind || segment.kind === "line") && !dimensionBySegmentId.has(segment.id) && (isSegmentSelected(segment.id) || tool === "dimension"))
+              .filter((segment) => !segment.projectionId && (!segment.kind || segment.kind === "line") && !dimensionBySegmentId.has(segment.id) && (isSegmentSelected(segment.id) || tool === "dimension" && !referenceMode))
               .map((segment) => {
                 const dimension = segmentDimension(segment, pointById);
                 if (!dimension) return null;
@@ -1503,7 +1556,10 @@ export function SketchWorkspace({
                 return (
                   <g key={`dimension-${segment.id}`} transform={`translate(${position.x} ${position.z})`}
                     role="button" aria-label={`Set length ${label}`} tabIndex={0}
-                    onPointerDown={(event) => { event.stopPropagation(); }}
+                    onPointerDown={(event) => {
+                      event.stopPropagation();
+                      if (event.button === 0 && tool === "dimension" && !referenceMode) editDimension(segment, dimension.length);
+                    }}
                     onDoubleClick={(event) => { event.stopPropagation(); editDimension(segment, dimension.length); }}
                     onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); editDimension(segment, dimension.length); } }}>
                     <title>Double-click to set driving length</title>
@@ -1513,24 +1569,6 @@ export function SketchWorkspace({
                 );
               })}
           </g>
-          {dimensionEdit ? (() => {
-            const segment = displayProfile.segments.find((entry) => entry.id === dimensionEdit.segmentId);
-            const dimension = segment ? segmentDimension(segment, pointById) : null;
-            if (!segment || !dimension) return null;
-            const position = dimensionPosition(segment, dimension.midpoint);
-            return <foreignObject x={position.x - 90 * screenUnit} y={position.z - 16 * screenUnit} width={180 * screenUnit} height={70 * screenUnit}>
-              <form className="sketch-inline-dimension" style={{ width: 180, transform: `scale(${screenUnit})`, transformOrigin: "top left" }}
-                onPointerDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}
-                onSubmit={(event) => { event.preventDefault(); commitDimensionEdit(); }}
-                onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Escape") { event.preventDefault(); setDimensionEdit(null); } }}>
-                <input aria-label="Sketch dimension length" aria-invalid={dimensionEdit.error} autoFocus inputMode="decimal" value={dimensionEdit.draft}
-                  onFocus={(event) => event.currentTarget.select()}
-                  onChange={(event) => setDimensionEdit({ ...dimensionEdit, draft: event.currentTarget.value, error: false })} />
-                <button type="submit" aria-label="Apply sketch dimension">✓</button>
-                {dimensionEdit.error ? <small role="alert">Enter a positive length</small> : <small>Enter to apply · Esc to cancel</small>}
-              </form>
-            </foreignObject>;
-          })() : null}
           <g className="sketch-constraint-indicators" pointerEvents="none">
             {displayProfile.segments.map((segment) => {
               const start = pointById.get(segment.startId);
@@ -1907,6 +1945,18 @@ export function SketchWorkspace({
             </g>
           ) : null}
           {hover && (["line", "bezier", "smooth", "measure"] as SketchTool[]).includes(tool) ? <circle className="sketch-cursor-point" cx={hover.x} cy={hover.z} r={hoverPointRadius} pointerEvents="none" /> : null}
+          {dimensionEdit && <foreignObject x={dimensionEdit.position.x - 90 * screenUnit} y={dimensionEdit.position.z - 16 * screenUnit} width={180 * screenUnit} height={70 * screenUnit}>
+            <form className="sketch-inline-dimension" style={{ width: 180, transform: `scale(${screenUnit})`, transformOrigin: "top left" }}
+              onPointerDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}
+              onSubmit={(event) => { event.preventDefault(); commitDimensionEdit(); }}
+              onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Escape") { event.preventDefault(); setDimensionEdit(null); } }}>
+              <input aria-label={`Sketch dimension ${dimensionEdit.target.kind}`} aria-invalid={!!dimensionEdit.error} autoFocus inputMode="decimal" value={dimensionEdit.draft}
+                onFocus={(event) => event.currentTarget.select()}
+                onChange={(event) => setDimensionEdit({ ...dimensionEdit, draft: event.currentTarget.value, error: undefined })} />
+              <button type="submit" aria-label="Apply sketch dimension">✓</button>
+              {dimensionEdit.error ? <small role="alert">{dimensionEdit.error}</small> : <small>{dimensionEdit.target.kind === "diameter" ? "Ø Diameter · " : ""}Enter to apply · Esc to cancel</small>}
+            </form>
+          </foreignObject>}
         </svg>
       </section>
       {tool === "arc-three-point" ? <div className="sketch-arc-help" role="status">
@@ -1958,7 +2008,7 @@ export function SketchWorkspace({
           onDelete={() => onDeleteImage(selectedImage.id)}
         />
       ) : null}
-      {selectedSegment && (tool === "select" || tool === "dimension") ? (
+      {selectedSegment && !dimensionEdit && (tool === "select" || tool === "dimension" && !referenceMode && !circles.has(selectedSegment.id)) ? (
         <SketchSegmentInspector
           key={selectedSegment.id}
           segment={selectedSegment}

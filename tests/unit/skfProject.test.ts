@@ -10,6 +10,7 @@ import { makeShapeFromAsset, toolbarShapeAssets } from "@/lib/shapeCatalog";
 import { principalPlanePose } from "@/lib/constructionPlanes";
 import { BASE_SKETCH_PLANE_ID, createSketchDocument } from "@/lib/parametricSketches";
 import { rectangleSketchGeometry } from "@/lib/sketchRectangles";
+import { circleSketchGeometry } from "@/lib/sketchCircles";
 import {
   exportLylProject,
   exportSkfProject,
@@ -521,6 +522,20 @@ describe("SketchForge .skf project packages", () => {
     expect(restored.shapes[1].constructionPlane?.kind).toBe("angle");
     expect(restored.shapes[2].constructionPlane?.kind).toBe("midplane");
     expect(restored.shapes[3].sketchPlane?.constructionPlaneId).toBe("plane-1");
+  });
+
+  it("round-trips driving diameters and point distances on a saved sketch", async () => {
+    const circle = circleSketchGeometry({ x: 12, z: 8 }, 6);
+    const sketch = createSketchDocument({
+      points: [...circle.points, { id: "a", x: 0, z: 0 }, { id: "b", x: 0, z: 20 }],
+      segments: circle.segments,
+      dimensions: [
+        { kind: "diameter", id: "diam", segmentId: circle.segments[1].id, value: 12, labelOffset: { x: 15, z: -9 } },
+        { kind: "distance", id: "gap", start: { kind: "point", pointId: "a" }, end: { kind: "point", pointId: "b" }, value: 20, labelOffset: { x: -12, z: 0 } },
+      ],
+    }, BASE_SKETCH_PLANE_ID, principalPlanePose("xz", 0));
+    const restored = await importSkfProject(await exportSkfProject(input([sketch])));
+    expect(restored.shapes[0].sketchProfile?.dimensions).toEqual(sketch.sketchProfile?.dimensions);
   });
 
   it("validates angle and midplane construction plane fields", async () => {

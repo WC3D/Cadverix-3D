@@ -296,7 +296,8 @@ export type SketchDimensionAnchor =
 
 export type SketchDimension =
   | { id: string; kind: "length"; segmentId: string; value: number }
-  | { id: string; kind: "distance"; start: SketchDimensionAnchor; end: SketchDimensionAnchor };
+  | { id: string; kind: "diameter"; segmentId: string; value: number; labelOffset?: { x: number; z: number } }
+  | { id: string; kind: "distance"; start: SketchDimensionAnchor; end: SketchDimensionAnchor; value?: number; labelOffset?: { x: number; z: number } };
 
 export type SketchImage = {
   id: string;

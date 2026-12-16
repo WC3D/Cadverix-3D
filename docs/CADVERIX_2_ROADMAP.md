@@ -9,8 +9,15 @@ Goal: combine SolidWorks-style design intent with Shapr3D-style direct editing i
 - [ ] Persistent face and edge references
 - [ ] Comprehensive sketch constraint solver
 - [ ] Smart dimensions and sketch constraint status
-- [ ] Direct push-pull face editing
+  - [x] Edit straight lengths, circle diameters and endpoint distances inline, including undo and SKF persistence.
+  - [x] Identify fully constrained lines from fixed points, horizontal/vertical alignment and lengths. Preserve two-anchor references.
+  - [x] Distinguish temporary Measure checks from saved driving and reference dimensions in the sketch toolbar and viewport.
+  - [x] Drag saved length, diameter, distance and reference labels independently of sketch geometry.
+  - [x] Pick circle dots for reference chords and the curved edge for driving diameters.
+  - [ ] Add angular, radial, arc-length and directional dimensions and general degrees-of-freedom reporting.
+- [x] Direct push-pull editing of planar faces with a draggable handle and signed dimensions
 - [x] Context-sensitive modeling toolbar for selected bodies, picked faces and active edge sessions
+- [x] Use consistent SVG outline icons across Geometry, Sketch, Drawing and PCB toolbars.
 - [ ] Variables and mathematical expressions
 - [ ] Advanced extrusion and cut options
 - [ ] Multi-profile lofts and sweeps
@@ -20,7 +27,9 @@ Goal: combine SolidWorks-style design intent with Shapr3D-style direct editing i
   - [x] Show the same requirements directly under disabled Modify menu tools, including Fillet and Align.
   - [x] Bring quick actions directly into the viewport for face and edge selections.
   - [x] Highlight hovered and selected faces, carry face picks into Push / pocket, show direction and refresh the preview after edits.
-  - [ ] Add direct face and edge dragging with editable dimensions and previews.
+  - [x] Drag a planar face handle, preview the depth and apply a single undoable change.
+  - [x] Resize plain boxes continuously during full-face drags and keep the preview visible until the CAD result arrives.
+  - [x] Drag the selected edge’s viewport handle to preview fillet radius or chamfer distance. Support exact numeric input, multi-edge edits, Apply, Cancel and Undo.
 
 **Acceptance workflow:** Fully constrain an 80 mm bracket, extrude symmetrically, pattern four standard mounting holes, fillet, chamfer and shell. Change the width to 120 mm. Verify hole spacing follows constraints, edge treatments and wall thickness survive, and the drawing updates. Save, reopen and edit every feature again. If a reference becomes ambiguous, identify the broken feature and keep the last valid model.
 

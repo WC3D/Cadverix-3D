@@ -219,7 +219,9 @@ export function EdgeModifierPanel({
       </div>
 
       <div className="edge-modifier-selection-help">
-        {prepared ? "Click highlighted model edges to toggle them. Hold Shift to add or remove a single edge." : "Loading CAD edge data from the local browser worker."}
+        {!prepared ? "Loading CAD edge data from the local browser worker." : selectedCount && !previewOnly
+          ? "Drag the amber arrow up or down, or type a size in mm. The size applies to all selected edges."
+          : "Click highlighted model edges to toggle them. Hold Shift to add or remove a single edge."}
       </div>
 
       <div className="edge-modifier-quick-actions">

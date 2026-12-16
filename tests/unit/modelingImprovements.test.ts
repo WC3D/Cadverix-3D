@@ -28,7 +28,13 @@ describe("portable modeling improvements", () => {
     expect(copiedFixed.kind === "fixed" && pasted.selection.pointIds.includes(copiedFixed.pointId)).toBe(true);
   });
   it("trims a right-angle fillet to its tangent points and preserves connectivity", () => {
-    const rounded = treatSketchCorner(corner, "b", "fillet", 2);
+    const aligned = { ...corner, constraints: [
+      { id: "h", kind: "horizontal" as const, segmentId: "ab" },
+      { id: "v", kind: "vertical" as const, segmentId: "bc" },
+    ] };
+    const rounded = treatSketchCorner(aligned, "b", "fillet", 2);
+    expect(rounded.constraints).toEqual(aligned.constraints);
+    expect(() => treatSketchCorner({ ...aligned, dimensions: [{ id: "size", kind: "length", segmentId: "ab", value: 10 }] }, "b", "fillet", 2)).toThrow("driving lengths");
     expect(rounded.points).toHaveLength(4);
     expect(rounded.points.slice(2).map(({ x, z }) => [x, z])).toEqual([[2.0000000000000004, 0], [0, 2.0000000000000004]]);
     expect(rounded.segments.at(-1)?.kind).toBe("bezier");

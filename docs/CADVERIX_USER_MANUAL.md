@@ -162,10 +162,12 @@ Hold **Shift** while dragging a corner resize handle to preserve width/depth pro
 
 ### Viewport quick actions
 
-Select an unlocked solid in Geometry to see **Pick face**, **Fillet**, **Chamfer**, **Push / pocket**, and **Shell** above the workplane. Scroll the bar sideways on narrow screens.
+Select an unlocked solid in Geometry. The amber **Push / pocket** button comes first above the workplane, followed by **Pick face**, **Fillet**, **Chamfer**, and **Shell**. On narrow screens, collapse **Scene** if it covers the controls.
 
 - Choose **Pick face**, then click the selected body. Cyan marks the surface under the pointer; amber marks the selection. **Push / pocket** carries a planar face into the modifier. **Lay flat** reorients the body, **Pivot here** saves the clicked point as the rotation pivot, and **Hole pattern** starts a preview at that point. **Back** clears the pick without editing the model.
-- In **Push / pocket**, click a flat face in the viewport or choose it in the list. Check the face name and direction arrow. **Out** adds material; **In** removes it. Click **Preview modifier** once, then edit the depth to refresh the preview automatically. **Apply modifier** commits the change. This extrudes the selected profile; it does not move neighboring chamfers.
+- In **Push / pocket**, click a flat face or choose it in the list. Drag the amber arrow along the face normal. When looking straight at the face, drag up to add material or down to cut. Hold **Alt** to bypass grid snapping.
+- For an exact depth, type a signed distance beside the arrow: `3.5` adds 3.5 mm and `-3.5` cuts a 3.5 mm pocket. The panel shows the direction and unsigned depth. The allowed depth is 0.2–100 mm.
+- On a plain box with zero inset, the box resizes as you drag. Other profiles use a cyan guide. Release the arrow or pause typing to calculate the exact solid preview. **Apply modifier** commits one undoable change; **Cancel** discards it. This extrudes the selected profile without moving neighboring chamfers.
 - **Shell** can hollow overlapping grouped boxes as a single connected body. The original editable boxes are restored by Undo. Mixed mesh groups still depend on the quality of the combined mesh.
 - For a fillet or chamfer, select highlighted edges. On wider screens the bar shows the selection count, **All edges**, **Clear**, **Apply**, and **Cancel**. Use the edge panel for dimensions and the same controls on phones.
 - Select a hole for **Make solid**, **Duplicate**, and **Mirror**. Select multiple editable bodies for **Align**, **Mirror**, and, when applicable, **Group** or **Clearance**.
@@ -336,8 +338,9 @@ Workflow:
 2. Wait for edge preparation.
 3. Click highlighted edges.
 4. Hold Shift to toggle only the clicked edge rather than its tangent chain.
-5. Adjust radius/distance, chamfer angle, sharp-edge threshold, tangent-chain behavior, resize behavior, and preview quality.
-6. Select **Apply** or press `Enter`. Press `Escape` to cancel.
+5. Drag the amber double arrow up to increase the size or down to decrease it. The preview updates as you drag. Dragging uses 0.1 mm increments; hold **Alt** for finer control.
+6. For an exact size, type the fillet radius (**R**) or chamfer distance (**D**) in millimeters beside the arrow. One size applies to all selected edges. The panel also controls chamfer angle, sharp-edge threshold, tangent chains, resize behavior and preview quality.
+7. Check the preview for any fitted size or skipped edges. Select **Apply** to save one undoable change, or press `Escape` to cancel. `Enter` finishes numeric entry; outside the controls it applies a ready preview.
 
 Applied features retain removable history when possible. Removing an older feature also removes newer features that depend on it.
 
@@ -373,8 +376,8 @@ Notes are separate from printable geometry and from Drawing-workspace paper note
 
 ## Sketch Measure And Dimension
 
-- **Measure:** temporary two-point distance. It does not constrain geometry.
-- **Dimension:** persistent driving or reference dimensions stored with the sketch.
+- **Measure** (orange ruler): check the distance between two points. Switching tools clears the measurement without changing the sketch.
+- **Smart Dimension** (blue double arrow): set a size that changes geometry and stays with the sketch. Choose **Reference only** to save a measurement without changing geometry.
 
 The underlying model uses millimeters. Some inspector controls convert display units, while sketch dimensions, ruler values, and transform overlays currently show raw model/mm values.
 
@@ -429,7 +432,7 @@ Escape does not exit the entire sketch. Use the Finish or Cancel controls for th
 | Text | Click, type, then press Enter or click away. | Converts text to closed line contours. |
 | Refine | Click a segment to add a point; click a point to remove it. | Two neighbors are reconnected where possible. |
 | Erase | Click a point, segment, or visible dimension to remove it. | Use Delete for selected entities. |
-| Dimension | Create driving line lengths or two-anchor references. | Persistent with the sketch. |
+| Smart Dimension | Click a line, circle or two endpoints. | Enable **Reference only** for measurements. |
 | Measure | Pick two positions for a temporary distance. | Does not constrain geometry. |
 
 ### Three-point Arc
@@ -513,18 +516,22 @@ Select a point and use Fix to hold it in place. Moving constrained geometry invo
 
 ## Dimensions
 
-### Driving Line Length
+### Smart Dimension
 
-1. Choose Dimension.
-2. Click a straight line.
-3. Enter a positive Length.
-4. Set, update, or remove the dimension.
+In **Select** or **Smart Dimension**, drag a saved dimension box to move it without changing the geometry. The position is saved with the sketch. Double-click a driving dimension to edit its value. Blue reference boxes can move but remain read-only.
 
-The solver adjusts endpoint geometry. Double-click a line's length label to edit it directly on the sketch, then press Enter or the checkmark to apply, or Escape to cancel. A focused label also opens with Enter. In Select mode, drag a driving dimension label to reposition it without moving the geometry. Driving dimensions stay visible; other line lengths appear only for a selected edge or with Dimension active.
+1. In an open sketch, choose **Smart Dimension** (blue double arrow).
+2. Click a straight line to set its length, or click the curved edge between dots to set a circle’s **Ø diameter**. Pick two dots on the circle to save their straight-line distance (chord). Distances involving a circle dot are automatically reference-only and follow diameter changes.
+3. For a distance, click two endpoints. If they share a straight segment, this edits its length. Otherwise the distance is measured directly between the points, not along an axis.
+4. Enter a positive value in the workspace units. Press **Enter** or the checkmark to apply, or **Escape** to cancel. A conflicting value leaves the sketch unchanged.
+
+You can also focus a driving label and press **Enter** to edit it. Erase a label to remove its dimension without deleting the geometry.
+
+Green lines have both endpoints located by fixed points, horizontal/vertical alignment and driving lengths. A length alone does not fix a line's position or direction. The count is for lines, not a complete sketch freedom analysis. Newly drawn horizontal and vertical lines retain their alignment.
 
 ### Reference Distance
 
-With Dimension active, select two anchors from endpoints, midpoints, or intersections. Reference dimensions update with geometry but do not drive it. Duplicate and zero-length references are rejected.
+With **Smart Dimension** active, check **Reference only** and choose two endpoints, midpoints, or intersections. Reference dimensions update with geometry but do not drive it. Duplicate and zero-length references are rejected.
 
 ## Reference Images
 

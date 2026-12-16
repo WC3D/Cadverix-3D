@@ -11,6 +11,31 @@
 .toolbar-section[data-tool-group="arrange"] { --tool-accent: #e77558; }
 .toolbar-section[data-tool-group="manage"] { --tool-accent: #758cea; }
 
+.toolbar-mode-content svg.lucide {
+  stroke-width: 1.8;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+.toolbar-mode-content button:is(.toolbar-icon, .action-icon-button, .shape-menu-trigger):where(:not(.sketch-size-tool, .visibility-menu-trigger)) > svg.lucide:not(.modify-menu-caret) {
+  width: 26px;
+  height: 26px;
+}
+.toolbar-mode-content .toolbar-icon.visibility-menu-trigger > svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+.toolbar-mode-content :is(.toolbar-icon, .shape-menu-trigger, .action-icon-button):not(.active):not(:hover) {
+  color: var(--foreground);
+}
+.toolbar-mode-content :is(.toolbar-icon, .shape-menu-trigger, .action-icon-button):disabled > svg {
+  opacity: .4;
+}
+.toolbar-mode-content .toolbar-icon.active {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--tool-accent) 18%, var(--panel));
+  box-shadow: inset 0 0 0 2px var(--tool-accent);
+}
+
 .toolbar-tool-menu { flex:0 0 auto; }
 .toolbar-section[data-tool-group] .modify-menu-trigger {
   display:flex; align-items:center; gap:4px; width:auto; padding:0 5px;

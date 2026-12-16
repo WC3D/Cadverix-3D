@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  fullyConstrainedLines,
   inferSketchLineConstraint,
   moveConstrainedSketchPoint,
   pruneSketchParameters,
@@ -9,6 +10,7 @@ import {
   solveSketchProfile,
 } from "@/lib/sketchConstraints";
 import type { SketchProfile } from "@/types/sketchforge";
+import { circleSketchGeometry, sketchCircles } from "@/lib/sketchCircles";
 
 function profile(): SketchProfile {
   return {
@@ -27,6 +29,42 @@ function profile(): SketchProfile {
 const createId = (prefix: string) => `${prefix}-id`;
 
 describe("sketch constraints", () => {
+  it("distinguishes a sized but movable line from one locked to a fixed endpoint", () => {
+    const sketch = profile();
+    sketch.dimensions = [{ kind: "length", id: "size", segmentId: "ab", value: 80 }];
+    sketch.constraints = [{ kind: "horizontal", id: "h", segmentId: "ab" }];
+    expect(fullyConstrainedLines(sketch).size).toBe(0);
+    sketch.constraints.push({ kind: "fixed", id: "origin", pointId: "a", x: 0, z: 0 });
+    expect([...fullyConstrainedLines(sketch)]).toEqual(["ab"]);
+  });
+
+  it("solves point spacing from the fixed end and reports incompatible anchors", () => {
+    const sketch = profile();
+    sketch.dimensions = [{ kind: "distance", id: "gap", value: 20, start: { kind: "point", pointId: "a" }, end: { kind: "point", pointId: "c" } }];
+    sketch.constraints = [{ kind: "fixed", id: "pin", pointId: "c", x: 12, z: 12 }];
+    const result = solveSketchProfile(sketch);
+    expect(result.conflicts).toEqual([]);
+    const [a, , c] = result.profile.points;
+    expect(Math.hypot(c.x - a.x, c.z - a.z)).toBeCloseTo(20);
+    expect(c).toMatchObject({ x: 12, z: 12 });
+    sketch.constraints.push({ kind: "fixed", id: "pin2", pointId: "a", x: 0, z: 0 });
+    expect(solveSketchProfile(sketch).conflicts).toEqual(["gap"]);
+  });
+
+  it("preserves the complete circle when resizing or moving and rejects distorted curves", () => {
+    const sketch: SketchProfile = circleSketchGeometry({ x: 10, z: 20 }, 10);
+    const segmentId = sketch.segments[2].id;
+    sketch.dimensions = [{ kind: "diameter", id: "diameter", segmentId, value: 12 }];
+    const resized = solveSketchProfile(sketch);
+    expect(resized.conflicts).toEqual([]);
+    expect(sketchCircles(resized.profile).get(segmentId)).toMatchObject({ diameter: 12, center: { x: 10, z: 20 } });
+    const moved = moveConstrainedSketchPoint(resized.profile, sketch.points[0].id, { x: 30, z: 40 });
+    expect(sketchCircles(moved.profile).get(segmentId)).toMatchObject({ diameter: 12, center: { x: 24, z: 40 } });
+    sketch.points[0].handleOut!.x += 1;
+    expect(sketchCircles(sketch).size).toBe(0);
+    expect(solveSketchProfile(sketch).conflicts).toEqual(["diameter"]);
+  });
+
   it("retains horizontal and vertical design intent for newly drawn lines", () => {
     const source = profile();
     source.points[1] = { id: "b", x: 8, z: 0 };

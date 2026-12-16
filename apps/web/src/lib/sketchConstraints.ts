@@ -1,5 +1,6 @@
 import type { SketchConstraint, SketchDimensionAnchor, SketchPoint, SketchProfile, SketchSegment } from "@/types/sketchforge";
-import { sketchDimensionAnchorKey, sketchDimensionAnchorPoint } from "@/lib/sketchDimensions";
+import { sketchDimensionAnchorKey, sketchDimensionAnchorPoint, sketchDistanceDimensionValue } from "@/lib/sketchDimensions";
+import { sketchCircles } from "@/lib/sketchCircles";
 
 const SOLVER_TOLERANCE = 0.000001;
 const DIMENSION_TOLERANCE = 0.0001;
@@ -22,7 +23,7 @@ function cloneProfile(profile: SketchProfile): SketchProfile {
     })),
     segments: profile.segments.map((segment) => ({ ...segment })),
     constraints: (profile.constraints ?? []).map((constraint) => ({ ...constraint })),
-    dimensions: (profile.dimensions ?? []).map((dimension) => dimension.kind === "length"
+    dimensions: (profile.dimensions ?? []).map((dimension) => dimension.kind !== "distance"
       ? { ...dimension }
       : { ...dimension, start: { ...dimension.start }, end: { ...dimension.end } }),
     images: profile.images?.map((image) => ({ ...image })),
@@ -49,6 +50,35 @@ export function sketchSegmentLength(profile: SketchProfile, segmentId: string) {
   const start = profile.points.find((point) => point.id === segment.startId);
   const end = profile.points.find((point) => point.id === segment.endId);
   return start && end ? Math.hypot(end.x - start.x, end.z - start.z) : null;
+}
+
+// Only mark segments whose two coordinates are determined at both ends.
+export function fullyConstrainedLines(profile: SketchProfile) {
+  const x = new Set<string>(), z = new Set<string>();
+  const horizontal = new Set<string>(), vertical = new Set<string>();
+  for (const c of profile.constraints ?? []) {
+    if (c.kind === "fixed") { x.add(c.pointId); z.add(c.pointId); }
+    else (c.kind === "horizontal" ? horizontal : vertical).add(c.segmentId);
+  }
+  const lengths = new Set(profile.dimensions?.flatMap(d => d.kind === "length" ? [d.segmentId] : []));
+  const lines = profile.segments.filter(isLineSegment);
+  let previous = -1;
+  while (previous !== x.size + z.size) {
+    previous = x.size + z.size;
+    for (const { id, startId: a, endId: b } of lines) {
+      const link = (axis: Set<string>) => {
+        if (axis.has(a) || axis.has(b)) { axis.add(a); axis.add(b); }
+      };
+      if (horizontal.has(id)) link(z);
+      if (vertical.has(id)) link(x);
+      if (lengths.has(id)) {
+        if (x.has(a) && x.has(b)) link(z);
+        if (z.has(a) && z.has(b)) link(x);
+      }
+    }
+  }
+  const fixed = (id: string) => x.has(id) && z.has(id);
+  return new Set(lines.filter(s => fixed(s.startId) && fixed(s.endId)).map(s => s.id));
 }
 
 export function pruneSketchParameters(profile: SketchProfile): SketchProfile {
@@ -80,11 +110,11 @@ export function pruneSketchParameters(profile: SketchProfile): SketchProfile {
         && anchor.index >= 0
         && sketchDimensionAnchorPoint(next, anchor) !== null;
     };
-    const key = dimension.kind === "length"
-      ? `length:${dimension.segmentId}`
+    const key = dimension.kind !== "distance"
+      ? `${dimension.kind}:${dimension.segmentId}`
       : `distance:${[sketchDimensionAnchorKey(dimension.start), sketchDimensionAnchorKey(dimension.end)].sort().join("|")}`;
-    const valid = !seenDimensions.has(key) && (dimension.kind === "length"
-      ? lineSegmentIds.has(dimension.segmentId) && Number.isFinite(dimension.value) && dimension.value > SOLVER_TOLERANCE
+    const valid = !seenDimensions.has(key) && (dimension.kind !== "distance"
+      ? (dimension.kind === "length" ? lineSegmentIds : segmentIds).has(dimension.segmentId) && Number.isFinite(dimension.value) && dimension.value > SOLVER_TOLERANCE
       : anchorValid(dimension.start) && anchorValid(dimension.end) && sketchDimensionAnchorKey(dimension.start) !== sketchDimensionAnchorKey(dimension.end));
     if (valid) seenDimensions.add(key);
     return valid;
@@ -97,7 +127,31 @@ export function solveSketchProfile(profile: SketchProfile, anchorPointId?: strin
   const pointById = new Map(next.points.map((point) => [point.id, point]));
   const fixedConstraints = (next.constraints ?? []).filter((constraint): constraint is Extract<SketchConstraint, { kind: "fixed" }> => constraint.kind === "fixed");
   const segmentConstraints = new Map<string, Set<SegmentConstraintKind>>();
-  const dimensionBySegment = new Map((next.dimensions ?? []).flatMap((dimension) => dimension.kind === "length" ? [[dimension.segmentId, dimension] as const] : []));
+  const dimensionBySegment = new Map<string, { value: number }>();
+  const distances: SketchSegment[] = [];
+  const diameters = next.dimensions?.filter(d => d.kind === "diameter") ?? [];
+  const circles = diameters.length ? sketchCircles(next) : null;
+  for (const d of next.dimensions ?? []) {
+    if (d.kind === "length") dimensionBySegment.set(d.segmentId, d);
+    if (d.kind === "distance" && d.value !== undefined && d.start.kind === "point" && d.end.kind === "point") {
+      // Use the same solver as a length without adding geometry to the extrusion profile.
+      const id = `distance:${d.id}`;
+      distances.push({ id, startId: d.start.pointId, endId: d.end.pointId });
+      dimensionBySegment.set(id, { value: d.value });
+    }
+  }
+  for (const d of diameters) {
+    const circle = circles?.get(d.segmentId);
+    if (!circle || Math.abs(circle.diameter - d.value) < SOLVER_TOLERANCE) continue;
+    const scale = d.value / circle.diameter;
+    for (const point of circle.points) {
+      for (const p of [point, point.handleIn, point.handleOut]) {
+        if (!p) continue;
+        p.x = circle.center.x + (p.x - circle.center.x) * scale;
+        p.z = circle.center.z + (p.z - circle.center.z) * scale;
+      }
+    }
+  }
   // Decreasing priority propagates changes away from fixed or dragged anchors without closed loops pulling them back.
   const priority = new Map<string, number>();
   const fixedPointIds = new Set(fixedConstraints.map((constraint) => constraint.pointId));
@@ -117,7 +171,7 @@ export function solveSketchProfile(profile: SketchProfile, anchorPointId?: strin
     segmentConstraints.set(constraint.segmentId, kinds);
   });
 
-  const constrainedSegments = next.segments.filter((segment) => segmentConstraints.has(segment.id) || dimensionBySegment.has(segment.id));
+  const constrainedSegments = [...distances, ...next.segments.filter((segment) => segmentConstraints.has(segment.id) || dimensionBySegment.has(segment.id))];
   for (let pass = 0; pass < Math.max(1, constrainedSegments.length * 2); pass += 1) {
     constrainedSegments.forEach((segment) => {
       const start = pointById.get(segment.startId);
@@ -184,10 +238,13 @@ export function solveSketchProfile(profile: SketchProfile, anchorPointId?: strin
     const error = start && end ? constraint.kind === "horizontal" ? Math.abs(end.z - start.z) : Math.abs(end.x - start.x) : Number.POSITIVE_INFINITY;
     if (error > SOLVER_TOLERANCE) conflicts.push(constraint.id);
   });
+  const solvedCircles = diameters.length ? sketchCircles(next) : null;
   (next.dimensions ?? []).forEach((dimension) => {
-    if (dimension.kind !== "length") return;
-    const length = sketchSegmentLength(next, dimension.segmentId);
-    if (length === null || Math.abs(length - dimension.value) > DIMENSION_TOLERANCE) conflicts.push(dimension.id);
+    if (dimension.value === undefined) return;
+    const length = dimension.kind === "diameter" ? solvedCircles?.get(dimension.segmentId)?.diameter
+      : dimension.kind === "distance" ? sketchDistanceDimensionValue(next, dimension.start, dimension.end)
+      : sketchSegmentLength(next, dimension.segmentId);
+    if (length == null || !Number.isFinite(length) || Math.abs(length - dimension.value) > DIMENSION_TOLERANCE) conflicts.push(dimension.id);
   });
   return { profile: next, conflicts };
 }
@@ -243,6 +300,17 @@ export function moveConstrainedSketchPoint(profile: SketchProfile, pointId: stri
   const point = next.points.find((entry) => entry.id === pointId);
   const fixed = (next.constraints ?? []).some((constraint) => constraint.kind === "fixed" && constraint.pointId === pointId);
   if (!point || fixed) return solveSketchProfile(next);
+  if (next.dimensions?.some(d => d.kind === "diameter")) {
+    const circles = sketchCircles(next);
+    for (const d of next.dimensions) {
+      if (d.kind !== "diameter") continue;
+      const ring = circles.get(d.segmentId)?.points;
+      if (!ring?.includes(point)) continue;
+      const dx = position.x - point.x, dz = position.z - point.z;
+      ring.forEach(p => movePoint(p, p.x + dx, p.z + dz));
+      return solveSketchProfile(next, pointId);
+    }
+  }
   movePoint(point, position.x, position.z);
   return solveSketchProfile(next, pointId);
 }

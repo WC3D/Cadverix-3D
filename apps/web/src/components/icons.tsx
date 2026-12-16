@@ -1,244 +1,58 @@
-import type { CSSProperties, SVGProps } from "react";
+import { createLucideIcon } from "lucide-react";
 
-type IconProps = SVGProps<SVGSVGElement>;
-type SpriteRect = {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-};
+export {
+  House as ToolbarHomeIcon, Copy as ToolbarCopyIcon, ClipboardPaste as ToolbarPasteIcon,
+  CopyPlus as ToolbarDuplicateIcon, Trash2 as ToolbarTrashIcon, Undo2 as ToolbarUndoIcon,
+  Redo2 as ToolbarRedoIcon, FileInput as ToolbarImportIcon, FileOutput as ToolbarVectorExportIcon,
+  Settings as ToolbarSettingsIcon, StickyNote as ToolbarNoteIcon,
+  Shapes as ToolbarShapeAddIcon, EyeOff as ToolbarHideSelectedIcon, ChevronDown as ToolbarCaretDownIcon,
+  Group as ToolbarGroupIcon, Ungroup as ToolbarUngroupIcon, SquaresIntersect as ToolbarIntersectionIcon,
+  AlignStartVertical as ToolbarAlignIcon, FlipHorizontal2 as ToolbarMirrorIcon,
+  Grid3X3 as ToolbarSnapGridIcon, ArrowDownToLine as ToolbarDropToWorkplaneIcon,
+  Crosshair as ToolbarCenterOnWorkplaneIcon,
+} from "lucide-react";
 
-const toolbarSprite = "assets/sketchforge/toolbar-sprite.svg?v=2";
-const vectorToolbarSprite = "assets/sketchforge/vector-toolbar-icons.svg?v=1";
-
-function ToolbarSpriteIcon({ rect, className, style }: IconProps & { rect: SpriteRect }) {
-  const size = 35;
-  const scale = size / rect.height;
-
-  return (
-    <span
-      aria-hidden="true"
-      className={["toolbar-sprite-icon", className].filter(Boolean).join(" ")}
-      style={
-        {
-          "--sprite-x": `${-rect.x * scale}px`,
-          "--sprite-y": `${-rect.y * scale}px`,
-          "--sprite-width": `${260 * scale}px`,
-          "--sprite-height": `${80 * scale}px`,
-          width: `${rect.width * scale}px`,
-          height: `${size}px`,
-          backgroundImage: `url(${toolbarSprite})`,
-          ...(style as CSSProperties),
-        } as CSSProperties
-      }
-    />
-  );
-}
-
-function VectorToolbarSpriteIcon({ rect, className, style }: IconProps & { rect: SpriteRect }) {
-  const size = 35;
-  const scale = size / rect.height;
-
-  return (
-    <span
-      aria-hidden="true"
-      className={["vector-toolbar-sprite-icon", className].filter(Boolean).join(" ")}
-      style={
-        {
-          "--vector-sprite-x": `${-rect.x * scale}px`,
-          "--vector-sprite-y": `${-rect.y * scale}px`,
-          "--vector-sprite-width": `${165 * scale}px`,
-          "--vector-sprite-height": `${27 * scale}px`,
-          width: `${rect.width * scale}px`,
-          height: `${size}px`,
-          backgroundImage: `url(${vectorToolbarSprite})`,
-          ...(style as CSSProperties),
-        } as CSSProperties
-      }
-    />
-  );
-}
-
-type ToolbarCommandImageProps = { file: string; className?: string };
-
-function ToolbarCommandImage({ file, className }: ToolbarCommandImageProps) {
-  const assetClassName = `toolbar-art-${file.replace(/\.png$/i, "")}`;
-  return <img aria-hidden="true" className={["toolbar-command-icon", assetClassName, className].filter(Boolean).join(" ")} src={"/assets/sketchforge/" + file} alt="" draggable={false} />;
-}
-
-export function ToolbarHomeIcon() {
-  return <ToolbarCommandImage file="toolbar-home.png" className="toolbar-user-art-icon" />;
-}
-
-export function ToolbarCopyIcon() {
-  return <ToolbarCommandImage file="toolbar-copy.png" className="toolbar-user-art-icon" />;
-}
-
-export function ToolbarPasteIcon() {
-  return <ToolbarCommandImage file="toolbar-paste.png" className="toolbar-user-art-icon" />;
-}
-
-export function ToolbarDuplicateIcon() {
-  return <ToolbarCommandImage file="toolbar-duplicate.png" className="toolbar-user-art-icon" />;
-}
-
-export function ToolbarTrashIcon() {
-  return <ToolbarCommandImage file="toolbar-delete.png" className="toolbar-user-art-icon" />;
-}
-
-export function ToolbarUndoIcon() {
-  return <ToolbarCommandImage file="toolbar-undo.png" className="toolbar-user-art-icon" />;
-}
-
-export function ToolbarRedoIcon() {
-  return <ToolbarCommandImage file="toolbar-redo.png" className="toolbar-user-art-icon" />;
-}
-
-export function ToolbarImportIcon() {
-  return (
-    <svg className="toolbar-vector-art-icon" viewBox="0 0 48 48" aria-hidden="true">
-      <path d="M8 28v10a3 3 0 0 0 3 3h26a3 3 0 0 0 3-3V28" fill="none" stroke="currentColor" strokeWidth="2.7" strokeLinecap="round" />
-      <path d="M24 7v23m0 0-8-8m8 8 8-8" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-export function ToolbarVectorExportIcon() {
-  return (
-    <svg className="toolbar-vector-art-icon" viewBox="0 0 48 48" aria-hidden="true">
-      <path d="M8 28v10a3 3 0 0 0 3 3h26a3 3 0 0 0 3-3V28" fill="none" stroke="currentColor" strokeWidth="2.7" strokeLinecap="round" />
-      <path d="M24 31V8m0 0-8 8m8-8 8 8" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-export function ToolbarSettingsIcon() {
-  return (
-    <svg className="toolbar-vector-art-icon" viewBox="0 0 48 48" aria-hidden="true">
-      <path d="M20 7h8l1.3 5.1 4 2.3 5-1.4 4 6.9-3.8 3.7v4.7l3.8 3.7-4 6.9-5-1.4-4 2.3L28 45h-8l-1.3-5.1-4-2.3-5 1.4-4-6.9 3.8-3.7v-4.7L5.7 20l4-6.9 5 1.4 4-2.3L20 7Z" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinejoin="round" />
-      <circle cx="24" cy="26" r="6" fill="none" stroke="currentColor" strokeWidth="2.7" />
-    </svg>
-  );
-}
-
-export function ToolbarNoteIcon() {
-  return (
-    <svg className="toolbar-vector-art-icon" viewBox="0 0 48 48" aria-hidden="true">
-      <path d="M11 7h17l9 9v25H11a3 3 0 0 1-3-3V10a3 3 0 0 1 3-3Z" fill="#fff4a8" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" />
-      <path d="M28 7v9h9M15 25h15M15 32h11" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-export function ToolbarShapeAddIcon(props: IconProps) {
-  return <VectorToolbarSpriteIcon rect={{ x: 104, y: 0, width: 29, height: 27 }} {...props} />;
-}
-
-export function ToolbarHideSelectedIcon(props: IconProps) {
-  return <VectorToolbarSpriteIcon rect={{ x: 138, y: 0, width: 27, height: 27 }} {...props} />;
-}
-
-export function ToolbarCaretDownIcon(props: IconProps) {
-  return (
-    <svg viewBox="0 0 48 48" aria-hidden="true" {...props}>
-      <path d="m16 19 8 9 8-9z" fill="currentColor" />
-    </svg>
-  );
-}
-
-export function ToolbarGroupIcon() {
-  return <ToolbarCommandImage file="toolbar-group.png" />;
-}
-
-export function ToolbarUngroupIcon() {
-  return <ToolbarCommandImage file="toolbar-ungroup.png" />;
-}
-
-export function ToolbarIntersectionIcon(props: IconProps) {
-  return (
-    <svg viewBox="0 0 48 48" aria-hidden="true" {...props}>
-      <circle cx="19" cy="24" r="13" fill="none" stroke="currentColor" strokeWidth="2.4" />
-      <circle cx="29" cy="24" r="13" fill="none" stroke="currentColor" strokeWidth="2.4" strokeDasharray="4 3" />
-      <path d="M24 11.99A13 13 0 0 1 24 36.01A13 13 0 0 1 24 11.99Z" fill="currentColor" opacity="0.82" />
-    </svg>
-  );
-}
-
-export function ToolbarBodiesSplitIcon(props: IconProps) {
-  return (
-    <svg viewBox="0 0 48 48" aria-hidden="true" {...props}>
-      <path d="M7 13h13v22H7zM28 13h13v22H28z" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round" />
-      <path d="M24 10v28" fill="none" stroke="currentColor" strokeWidth="2.4" strokeDasharray="3 3" strokeLinecap="round" />
-      <path d="m17 24-5-4v8l5-4Zm14 0 5-4v8l-5-4Z" fill="currentColor" />
-    </svg>
-  );
-}
-
-export function ToolbarAlignIcon(props: IconProps) {
-  return <ToolbarSpriteIcon rect={{ x: 97.3, y: 46.7, width: 29.1, height: 32.5 }} {...props} />;
-}
-
-export function ToolbarMirrorIcon() {
-  return <ToolbarCommandImage file="toolbar-mirror.png" className="toolbar-user-art-icon" />;
-}
-
-export function ToolbarSplitIcon(props: IconProps) {
-  return (
-    <svg viewBox="0 0 48 48" aria-hidden="true" {...props}>
-      <path d="m11 17 13-7 13 7-13 7-13-7Z" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinejoin="round" />
-      <path d="m11 31 13 7 13-7" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinejoin="round" />
-      <path d="M8 24h32" fill="none" stroke="currentColor" strokeWidth="2.7" strokeDasharray="4 3" strokeLinecap="round" />
-      <path d="m11 17v4m26-4v4M11 27v4m26-4v4" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-export function ToolbarChamferIcon() {
-  return <ToolbarCommandImage file="toolbar-chamfer.png" className="toolbar-user-art-icon" />;
-}
-
-export function ToolbarFilletIcon() {
-  return <ToolbarCommandImage file="toolbar-fillet.png" className="toolbar-user-art-icon" />;
-}
-
-export function ToolbarPreserveEdgeIcon(props: IconProps) {
-  return (
-    <svg viewBox="0 0 48 48" aria-hidden="true" {...props}>
-      <path d="M10 35V17c0-4 3-7 7-7h18" fill="none" stroke="currentColor" strokeWidth="2.7" strokeLinecap="round" />
-      <path d="M10 35h25V10" fill="none" stroke="currentColor" strokeWidth="2.7" strokeLinejoin="round" />
-      <path d="M17 29h13M17 25v8M30 25v8" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
-      <path d="M18 17a7 7 0 0 1 7-7" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-export function ToolbarSnapGridIcon() {
-  return <ToolbarCommandImage file="toolbar-snap-grid.png" className="toolbar-user-art-icon" />;
-}
-
-export function ToolbarExportIcon() {
-  return <ToolbarCommandImage file="toolbar-export.png" className="toolbar-user-art-icon" />;
-}
-
-export function ToolbarWorkplaneIcon() {
-  return <ToolbarCommandImage file="toolbar-workplane.png" className="toolbar-user-art-icon" />;
-}
-
-export function ToolbarDropToWorkplaneIcon() {
-  return <ToolbarCommandImage file="toolbar-drop-workplane.png" className="toolbar-user-art-icon" />;
-}
-
-export function ToolbarCenterOnWorkplaneIcon({ className, ...props }: IconProps) {
-  return (
-    <svg
-      viewBox="0 0 48 48"
-      aria-hidden="true"
-      className={["toolbar-vector-art-icon", className].filter(Boolean).join(" ")}
-      {...props}
-    >
-      <rect x="5" y="5" width="38" height="38" rx="3.5" fill="#efeded" stroke="currentColor" strokeWidth="2.6" />
-      <rect x="18" y="18" width="12" height="12" rx="1.5" fill="#d0cdcd" stroke="currentColor" strokeWidth="2.4" />
-      <path d="M20 8.5h8L24 14Z M20 39.5h8L24 34Z M8.5 20v8L14 24Z M39.5 20v8L34 24Z" fill="currentColor" />
-    </svg>
-  );
-}
+// CAD symbols use the same 24-unit grid, rounded strokes and currentColor as Lucide.
+export const ToolbarBodiesSplitIcon = createLucideIcon("BodiesSplit", [
+  ["path", { d: "M9 5H2v14h7zm6 0h7v14h-7zM12 2v2m0 4v2m0 4v2m0 4v2", key: "bodies" }],
+]);
+export const ToolbarSplitIcon = createLucideIcon("SplitByPlane", [
+  ["path", { d: "m4 6 8-4 8 4-8 4zM4 6v3m16-3v3M4 15v3l8 4 8-4v-3m-8 1v6", key: "body" }],
+  ["path", { d: "M2 12h20", strokeDasharray: "3 3", key: "cut" }],
+]);
+export const ToolbarChamferIcon = createLucideIcon("Chamfer", [
+  ["path", { d: "M3 21V4h9l9 9v8z", key: "bevel" }],
+  ["path", { d: "M16 4h5v5", strokeDasharray: "2 3", key: "corner" }],
+]);
+export const ToolbarFilletIcon = createLucideIcon("Fillet", [
+  ["path", { d: "M3 21V4h6a12 12 0 0 1 12 12v5z", key: "round" }],
+  ["path", { d: "M15 4h6v6", strokeDasharray: "2 4", key: "corner" }],
+]);
+export const ToolbarWorkplaneIcon = createLucideIcon("Workplane", [
+  ["path", { d: "m2 16 7-10h13l-7 10zM6 11h12m-3-5-7 10M5 20h12l4-6", key: "plane" }],
+]);
+export const ShellIcon = createLucideIcon("HollowBody", [
+  ["path", { d: "m3 7 9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5m-9 5v10M8 7l4-2 4 2-4 2z", key: "shell" }],
+]);
+export const SketchLineIcon = createLucideIcon("SketchLine", [
+  ["path", { d: "M6 18 18 6", key: "line" }],
+  ["circle", { cx: 4.5, cy: 19.5, r: 2, key: "start" }],
+  ["circle", { cx: 19.5, cy: 4.5, r: 2, key: "end" }],
+]);
+export const SketchArcIcon = createLucideIcon("ThreePointArc", [
+  ["path", { d: "M3 16a10 10 0 0 1 7-9m4 0a10 10 0 0 1 7 9", key: "curve" }],
+  ["circle", { cx: 3, cy: 18, r: 1.75, key: "start" }],
+  ["circle", { cx: 12, cy: 6.5, r: 1.75, key: "mid" }],
+  ["circle", { cx: 21, cy: 18, r: 1.75, key: "end" }],
+]);
+export const SketchDiameterIcon = createLucideIcon("Diameter", [
+  ["circle", { cx: 12, cy: 12, r: 9, key: "circle" }],
+  ["path", { d: "M4 20 20 4", key: "diameter" }],
+]);
+export const SketchCenterRectangleIcon = createLucideIcon("CenterRectangle", [
+  ["rect", { x: 2, y: 5, width: 20, height: 14, rx: 2, key: "rect" }],
+  ["path", { d: "M9 12h6m-3-3v6", key: "center" }],
+]);
+export const SmartDimensionIcon = createLucideIcon("SmartDimension", [
+  ["path", { d: "M2 4v16M22 4v16M5 12h14m-11-3-3 3 3 3m8-6 3 3-3 3", key: "dimension" }],
+]);

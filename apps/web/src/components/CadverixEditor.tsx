@@ -2,11 +2,17 @@
 import { SKETCH_PLANES } from "@/lib/sketchPlanePicker";
 import { positionsBoundaryEdges } from "@/lib/meshBoundaryEdges";
 
-import { Check, Circle, Circle as CircleIcon, CircleDot, CircleMinus, CirclePlus, CloudUpload, CopyPlus, Download, Eye, EyeOff, FolderOpen, Grid2X2, Hexagon, Hexagon as HexagonIcon, MoveRight, Paintbrush, Pentagon, RotateCw, Route, Ruler, ScanLine, Scissors, Sparkles, Square, Square as SquareIcon, Triangle as TriangleIcon, Type, X } from "lucide-react";
+import {
+  ArrowUp, Box, Check, Circle as CircleIcon, CircleDot, CircleMinus, CirclePlus, CloudUpload,
+  CopyPlus, Download, Eraser, Eye, EyeOff, FolderOpen, Grid2X2, Hexagon, Hexagon as HexagonIcon,
+  ImagePlus, Minus, MousePointer2, MoveRight, Paintbrush, Pentagon, Plus, Printer, RotateCw,
+  Route, Ruler, ScanLine, ScanSearch, Scissors, Sparkles, Spline, Square, Square as SquareIcon,
+  SquarePen, Triangle as TriangleIcon, Type, VectorSquare, Waves, Wrench, X,
+} from "lucide-react";
 import type manifoldModule from "manifold-3d";
 import dynamic from "next/dynamic";
 import type { ManifoldToplevel } from "manifold-3d";
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ADDITION, Brush, Evaluator, HOLLOW_INTERSECTION, HOLLOW_SUBTRACTION, INTERSECTION, SUBTRACTION, type CSGOperation } from "three-bvh-csg";
 import * as THREE from "three";
 import { TextGeometry } from "three/examples/jsm/geometries/TextGeometry.js";
@@ -47,6 +53,12 @@ import { createProfileGeneratorGeometry } from "@/lib/profileGeneratorGeometry";
 import { createPracticalShapeGeometry, setPracticalGeometryRuntime } from "@/lib/practicalShapeGeometry";
 import { regularPolygonFootprintScale } from "@/lib/regularPolygonFootprint";
 import {
+  ShellIcon,
+  SketchArcIcon,
+  SketchCenterRectangleIcon,
+  SketchDiameterIcon,
+  SketchLineIcon,
+  SmartDimensionIcon,
   ToolbarAlignIcon,
   ToolbarBodiesSplitIcon,
   ToolbarCenterOnWorkplaneIcon,
@@ -55,7 +67,6 @@ import {
   ToolbarCopyIcon,
   ToolbarDuplicateIcon,
   ToolbarDropToWorkplaneIcon,
-  ToolbarExportIcon,
   ToolbarGroupIcon,
   ToolbarHideSelectedIcon,
   ToolbarHomeIcon,
@@ -82,7 +93,7 @@ import { DrawingWorkspace } from "./DrawingWorkspace";
 import { ModelingTools, type ModelingToolSection } from "./ModelingTools";
 import { EditorQuickAccess } from "./EditorQuickAccess";
 import { SolidModifierPanel } from "./SolidModifierPanel";
-import { MODIFIER_LABELS, NEW_MODIFIERS, validateModifierJob, type ModifierFace, type ModifierJob, type NewModifier, type SolidModifierResponse } from "@/lib/layerlingModifierTypes";
+import { MODIFIER_DEFAULTS, MODIFIER_LABELS, NEW_MODIFIERS, validateModifierJob, type ModifierFace, type ModifierJob, type ModifierOptions, type NewModifier, type SolidModifierResponse } from "@/lib/layerlingModifierTypes";
 import { modifierWorkerRequest } from "@/lib/modifierWorkerRequest";
 import { CommandPalette } from "./CommandPalette";
 import { ToolbarToolMenu } from "./ToolbarToolMenu";
@@ -151,7 +162,7 @@ import { useToolbarMenuPosition } from "@/components/useToolbarMenuPosition";
 import { createLocalId } from "@/lib/localIds";
 import { unionSplitManifoldComponents } from "@/lib/manifoldSplit";
 import { NO_SPLIT_ROTATION, modelSplitPlane, splitPlaneIntersectsPoints, splitShapeFromWorldPositions, type ModelSplitPlane, type SplitRotation } from "@/lib/modelSplit";
-import { circleFromPoints, circleSketchGeometry } from "@/lib/sketchCircles";
+import { circleFromPoints, circleSketchGeometry, sketchCircles } from "@/lib/sketchCircles";
 import { appendSketchArc } from "@/lib/sketchArcs";
 import { inferSketchLineConstraint, moveConstrainedSketchPoint, pruneSketchParameters, setSketchPointFixed, setSketchSegmentConstraint, setSketchSegmentLength, solveSketchProfile } from "@/lib/sketchConstraints";
 import { rectFromPoints, rectangleSketchGeometry } from "@/lib/sketchRectangles";
@@ -265,14 +276,16 @@ type Cuboid = { minX: number; maxX: number; minY: number; maxY: number; minZ: nu
 type ShapeUpdatePatch = Partial<WorkplaneShape> & { bakeTransform?: boolean };
 type SolidModifierSession = {
   kind: NewModifier; ids: string[]; fingerprint: string; faces: ModifierFace[]; busy: boolean; error: string | null;
-  faceId?: number;
-  direction?: "in" | "out";
+  faceOptions?: ModifierOptions["face"];
+  faceDragging?: boolean;
+  livePreview?: boolean;
   preview?: { shapes: WorkplaneShape[]; keepSource: boolean; warning?: string };
 };
 type WithoutRequestId<T> = T extends unknown ? Omit<T, "requestId"> : never;
 type CadModifierWorkerPayload = WithoutRequestId<CadModifierWorkerRequest>;
 type EdgeModifierSession = {
   kind: CadModifierKind;
+  invalidAmount?: boolean;
   edges: CadModifierEdge[];
   selectedEdgeIds: number[];
   amount: number;
@@ -406,7 +419,7 @@ function cloneSketchProfile(profile: SketchProfile): SketchProfile {
       dimensionLabelOffset: segment.dimensionLabelOffset ? { ...segment.dimensionLabelOffset } : undefined,
     })),
     constraints: (profile.constraints ?? []).map((constraint) => ({ ...constraint })),
-    dimensions: (profile.dimensions ?? []).map((dimension) => dimension.kind === "length"
+    dimensions: (profile.dimensions ?? []).map((dimension) => dimension.kind !== "distance"
       ? { ...dimension }
       : { ...dimension, start: { ...dimension.start }, end: { ...dimension.end } }),
     images: (profile.images ?? []).map((image) => ({ ...image })),
@@ -3050,6 +3063,25 @@ function cadModifierPrimitiveForShape(shape: WorkplaneShape): CadModifierPrimiti
   if (shapeHasTaper(shape)) return null;
   return cadModifierPrimitiveForBakedShape(shape)
     ?? cadModifierPrimitiveForAnalyticBox(shape);
+}
+
+// A full-face box extrusion is a resize about the opposite face, even on a rotated box.
+function liveBoxPreview(shape: WorkplaneShape, session: SolidModifierSession) {
+  const options = session.faceOptions;
+  if (!options || options.inset !== 0 || !session.livePreview || session.preview || session.error ||
+      session.ids.length !== 1 || session.ids[0] !== shape.id || shape.edgeTreatments?.length ||
+      shapeHasTaper(shape) || !(options.depth >= 0.2 && options.depth <= 100)) return;
+  const box = cadModifierPrimitiveForAnalyticBox(shape);
+  const n = session.faces.find(face => face.id === options.faceIds[0])?.normal;
+  if (!box || !n) return;
+  const t = box.transform;
+  const along = (i: number) => t ? Math.abs(n.x * t[i] + n.y * t[i + 4] + n.z * t[i + 8]) : Math.abs([n.x, n.y, n.z][i]);
+  const dimension = along(0) > 0.99999 ? "width" : along(1) > 0.99999 ? "height" : "depth";
+  const delta = options.direction === "in" ? -options.depth : options.depth;
+  const size = box[dimension] + delta;
+  if (size <= 0) return;
+  return { ...shape, [dimension]: size, x: shape.x + n.x * delta / 2, z: shape.z + n.z * delta / 2,
+    elevation: (shape.elevation ?? 0) + (n.y - (dimension === "height" ? 1 : 0)) * delta / 2 };
 }
 
 function bakeShapeTransformIntoMesh(shape: WorkplaneShape, force = false): WorkplaneShape {
@@ -6669,6 +6701,16 @@ export function CadverixEditor({
           cadDisplayEdgesVersion: 2 as const,
         } : null;
         const componentPreviews = cadModifierComponentPreviews(sourceParts, message.components);
+        // While dragging, display intermediate geometry without overwriting the latest input.
+        const queue = cadModifierPreviewQueueRef.current;
+        if (queue?.queuedPayload && !message.exactSerializationFailed) {
+          const next = queue.settle(message.requestId);
+          setEdgeModifier(current => current && (next.status === "sent"
+            ? { ...current, preview: preview ?? current.preview, busy: true }
+            : { ...current, busy: false, prepared: false, preview: null, error: cadModifierWorkerFailureMessage() }));
+          return;
+        }
+        if (message.exactSerializationFailed) queue?.reset();
         // The worker returns fresh edge arrays even when the effective selection
         // is unchanged. Consume that state update instead of scheduling the same
         // preview again and repeatedly toggling the panel's busy state.
@@ -6979,6 +7021,7 @@ export function CadverixEditor({
     [alignAnchorId, selectedShapes],
   );
   const alignHandleStatuses = useMemo(() => (alignMode ? alignmentStatuses(selectedShapes, effectiveAlignAnchorId) : []), [alignMode, effectiveAlignAnchorId, selectedShapes]);
+  const liveBox = selectedShape && solidModifier?.faceOptions ? liveBoxPreview(selectedShape, solidModifier) : undefined;
   const viewportShapes = useMemo(
     () => {
       const previewShapes = edgeModifier?.preview && cadModifierBaseShapeRef.current
@@ -8059,8 +8102,8 @@ export function CadverixEditor({
       trim: "Trim: click a straight-line section to remove it between intersections; an unbounded line is removed entirely",
       extend: "Extend: click near a line endpoint to reach the next straight-line boundary",
       repair: "Repair Sketch: inspect open endpoints and nearby gaps without changing geometry",
-      dimension: "Dimension: choose a line, then type its driving length",
-      measure: "Measure: choose two points",
+      dimension: "Smart Dimension: set a size and save it with the sketch",
+      measure: "Measure: check a distance without changing the sketch",
     };
     setNotice(messages[tool]);
   }, []);
@@ -8230,7 +8273,6 @@ export function CadverixEditor({
         return;
       }
       if (!["line", "bezier", "smooth"].includes(sketchTool)) return;
-      const curveKind = sketchTool as NonNullable<SketchSegment["kind"]>;
       const existing = sketchProfile.points.find((point) => Math.hypot(point.x - position.x, point.z - position.z) < 0.0001);
       if (existing) {
         connectSketchPoint(existing.id);
@@ -8244,10 +8286,11 @@ export function CadverixEditor({
       };
       const next: SketchProfile = { ...sketchProfile, points: [...sketchProfile.points, point] };
       if (sketchActivePointId) {
-        next.segments = [...next.segments, { id: createLocalId("sketch-segment"), startId: sketchActivePointId, endId: point.id, kind: curveKind }];
+        connectSketchPoint(point.id, next);
+        return;
       }
       const prepared = sketchTool === "smooth" ? withSmoothSketchHandles(next) : next;
-      commitSketchProfile(prepared, sketchActivePointId ? "Sketch point and segment added" : "Sketch point added");
+      commitSketchProfile(prepared, "Sketch point added");
       setSketchActivePointId(point.id);
       setSketchSelection({ kind: "point", id: point.id });
     },
@@ -8547,8 +8590,17 @@ export function CadverixEditor({
     commitSketchProfile(translateSketchPoints(sketchProfile, ids, delta), "Sketch profile moved");
   }, [commitSketchProfile, sketchProfile]);
 
-  const moveSketchDimension = useCallback((segmentId: string, offset: { x: number; z: number }) => {
-    if (!sketchProfile.segments.some((segment) => segment.id === segmentId)) return;
+  const moveSketchDimension = useCallback((id: string, offset: { x: number; z: number }) => {
+    const dimension = sketchProfile.dimensions?.find(d => d.id === id);
+    if (!dimension) return;
+    if (dimension.kind !== "length") {
+      commitSketchProfile({
+        ...sketchProfile,
+        dimensions: sketchProfile.dimensions?.map(d => d === dimension ? { ...dimension, labelOffset: offset } : d),
+      }, "Dimension moved");
+      return;
+    }
+    const segmentId = dimension.segmentId;
     commitSketchProfile({
       ...sketchProfile,
       segments: sketchProfile.segments.map((segment) => segment.id === segmentId
@@ -8573,33 +8625,44 @@ export function CadverixEditor({
   }, [commitSketchProfile, sketchProfile]);
 
   const updateSketchSegmentLength = useCallback((id: string, value: number | null) => {
-    const result = setSketchSegmentLength(sketchProfile, id, value, createLocalId);
+    const circle = sketchCircles(sketchProfile).get(id);
+    const diameter = sketchProfile.dimensions?.find(d => d.kind === "diameter" && circle?.segments.some(s => s.id === d.segmentId));
+    const dimensions = (sketchProfile.dimensions ?? []).filter(d => d !== diameter);
+    if (circle && value !== null) dimensions.push(diameter?.kind === "diameter" ? { ...diameter, value } : { id: createLocalId("sketch-diameter"), kind: "diameter", segmentId: id, value });
+    const result = circle ? solveSketchProfile({ ...sketchProfile, dimensions })
+      : setSketchSegmentLength(sketchProfile, id, value, createLocalId);
     if (result.conflicts.length) {
-      setNotice("Length conflicts with existing sketch constraints; no geometry was changed");
-      return;
+      setNotice("Dimension conflicts with existing sketch constraints; no geometry was changed");
+      return false;
     }
-    commitSketchProfile(result.profile, value === null ? "Driving length removed" : result.conflicts.length ? "Length updated with constraint conflicts" : "Driving length updated");
-    setSketchSelection({ kind: "segment", id });
+    commitSketchProfile(result.profile, value === null ? "Driving dimension removed" : circle ? "Diameter updated" : "Driving length updated");
+    setSketchSelection(circle ? null : { kind: "segment", id });
+    return true;
   }, [commitSketchProfile, sketchProfile]);
 
-  const addSketchDistanceDimension = useCallback((start: SketchDimensionAnchor, end: SketchDimensionAnchor) => {
+  const addSketchDistanceDimension = useCallback((start: SketchDimensionAnchor, end: SketchDimensionAnchor, driving?: number) => {
     const value = sketchDistanceDimensionValue(sketchProfile, start, end);
     if (value === null || value < 0.0001) {
       setNotice("Choose two different dimension anchors");
-      return;
+      return false;
     }
     const key = [sketchDimensionAnchorKey(start), sketchDimensionAnchorKey(end)].sort().join("|");
-    const duplicate = (sketchProfile.dimensions ?? []).some((dimension) => dimension.kind === "distance"
+    const duplicate = (sketchProfile.dimensions ?? []).find((dimension) => dimension.kind === "distance"
       && [sketchDimensionAnchorKey(dimension.start), sketchDimensionAnchorKey(dimension.end)].sort().join("|") === key);
-    if (duplicate) {
+    if (duplicate && driving === undefined) {
       setNotice("That reference dimension already exists");
-      return;
+      return false;
     }
-    commitSketchProfile({
-      ...sketchProfile,
-      dimensions: [...(sketchProfile.dimensions ?? []), { id: createLocalId("sketch-distance"), kind: "distance", start, end }],
-    }, "Reference dimension added");
+    const dimensions = (sketchProfile.dimensions ?? []).filter(d => d !== duplicate);
+    dimensions.push({ ...duplicate, id: duplicate?.id ?? createLocalId("sketch-distance"), kind: "distance", start, end, value: driving });
+    const result = solveSketchProfile({ ...sketchProfile, dimensions }, start.kind === "point" ? start.pointId : undefined);
+    if (result.conflicts.length) {
+      setNotice("Distance conflicts with existing sketch constraints");
+      return false;
+    }
+    commitSketchProfile(result.profile, driving === undefined ? "Reference dimension added" : "Driving distance updated");
     setSketchSelection(null);
+    return true;
   }, [commitSketchProfile, sketchProfile]);
 
   const deleteSketchDimension = useCallback((id: string) => {
@@ -10150,9 +10213,19 @@ export function CadverixEditor({
     setNotice("Edge modifier cancelled because the object changed");
   }, [edgeModifier, invalidateCadModifierSession, shapes]);
 
+  const changeEdgeAmount = (value: number) => {
+    setEdgeModifier(current => {
+      if (!current?.prepared || current.previewOnly) return current;
+      if (!Number.isFinite(value) || value < MIN_EDGE_MODIFIER_AMOUNT || value > edgeModifierMaxAmount) {
+        return { ...current, invalidAmount: true };
+      }
+      if (current.amount === value) return current.invalidAmount ? { ...current, invalidAmount: false } : current;
+      return { ...current, amount: value, invalidAmount: false, busy: current.selectedEdgeIds.length > 0, error: null, sizeAdjustment: null };
+    });
+  };
   const applyEdgeModifier = useCallback(() => {
     const base = cadModifierBaseShapeRef.current;
-    if (!edgeModifier?.preview || !base) {
+    if (!edgeModifier?.preview || edgeModifier.busy || edgeModifier.error || edgeModifier.invalidAmount || !base) {
       setNotice("Wait for a valid edge preview before applying");
       return;
     }
@@ -10211,7 +10284,7 @@ export function CadverixEditor({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [applyEdgeModifier, cancelEdgeModifier, edgeModifier]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!edgeModifier?.prepared || edgeModifier.selectedEdgeIds.length === 0) return;
     const resolvedPreview = cadModifierResolvedPreviewRef.current;
     if (
@@ -10223,29 +10296,21 @@ export function CadverixEditor({
       return;
     }
     cadModifierResolvedPreviewRef.current = null;
-    const timer = window.setTimeout(() => {
-      const request = {
-        type: "preview",
-        kind: edgeModifier.kind,
-        edgeIds: edgeModifier.selectedEdgeIds,
-        sessionId: cadModifierPrepareRef.current,
-        amount: edgeModifier.amount,
-        quality: edgeModifier.quality,
-        chamferAngle: edgeModifier.chamferAngle,
-      } satisfies CadModifierWorkerPayload;
-      if (!cadModifierPreviewQueueRef.current) {
-        cadModifierPreviewQueueRef.current = createCadPreviewQueue(sendCadModifierPreview);
-      }
-      const dispatched = cadModifierPreviewQueueRef.current.request(request);
-      if (dispatched.status === "failed") {
-        const message = cadModifierWorkerFailureMessage();
-        setEdgeModifier((current) => current ? { ...current, busy: false, prepared: false, preview: null, error: message } : current);
-        setNotice(message);
-        return;
-      }
-      setEdgeModifier((current) => current ? { ...current, busy: true, error: null } : current);
-    }, 120);
-    return () => window.clearTimeout(timer);
+    const request = {
+      type: "preview",
+      kind: edgeModifier.kind,
+      edgeIds: edgeModifier.selectedEdgeIds,
+      sessionId: cadModifierPrepareRef.current,
+      amount: edgeModifier.amount,
+      quality: edgeModifier.quality,
+      chamferAngle: edgeModifier.chamferAngle,
+    } satisfies CadModifierWorkerPayload;
+    cadModifierPreviewQueueRef.current ??= createCadPreviewQueue(sendCadModifierPreview);
+    if (cadModifierPreviewQueueRef.current.request(request).status === "failed") {
+      const message = cadModifierWorkerFailureMessage();
+      setEdgeModifier((current) => current ? { ...current, busy: false, prepared: false, preview: null, error: message } : current);
+      setNotice(message);
+    }
   }, [edgeModifier?.amount, edgeModifier?.chamferAngle, edgeModifier?.kind, edgeModifier?.prepared, edgeModifier?.quality, edgeModifier?.selectedEdgeIds, sendCadModifierPreview]);
 
   const snapSelected = useCallback(() => {
@@ -11676,19 +11741,31 @@ export function CadverixEditor({
       const result = await modifierWorkerRequest<Extract<CadModifierWorkerResponse, { type: "faces" }>>(worker, { type: "faces", requestId: 1, parts, pickPlanarFaces: kind === "face" }, controller.signal);
       if (run !== solidModifierRunRef.current) return;
       const faceId = pick && cadFaceAtPoint(result.faces, pick)?.id;
-      setSolidModifier({ ...session, busy: false, faces: result.faces, faceId,
+      setSolidModifier({ ...session, busy: false, faces: result.faces,
+        faceOptions: kind === "face" ? { ...MODIFIER_DEFAULTS.face, faceIds: faceId === undefined ? [] : [faceId] } : undefined,
         error: pick && faceId === undefined ? "No matching planar face. Click a flat face or choose one from the list." : null });
     } catch (error) {
       if (run === solidModifierRunRef.current) setSolidModifier({ ...session, busy: false, error: error instanceof Error ? error.message : "Cannot load CAD faces" });
     }
   };
   const chooseModifierFace = (faceId?: number) => {
-    setSolidModifier(current => current?.kind === "face" && !current.busy
-      ? { ...current, faceId, preview: undefined, error: null } : current);
+    setSolidModifier(current => current?.faceOptions && !current.busy && !current.faceDragging
+      ? { ...current, faceOptions: { ...current.faceOptions, faceIds: faceId === undefined ? [] : [faceId] },
+          livePreview: false, preview: undefined, error: null } : current);
+  };
+  const editFaceOptions = (patch: Partial<ModifierOptions["face"]>, dragging = false) => {
+    // A previous depth's result must never become applicable after another edit.
+    solidModifierRunRef.current++;
+    solidModifierAbortRef.current?.abort();
+    setSolidModifier(current => current?.faceOptions ? {
+      ...current, faceOptions: { ...current.faceOptions, ...patch }, faceDragging: dragging,
+      livePreview: patch.depth !== undefined || current.livePreview || !!current.preview,
+      busy: false, preview: undefined, error: null,
+    } : current);
   };
   const previewSolidModifier = async (job: ModifierJob) => {
     const session = solidModifier;
-    if (!session || session.busy || session.kind !== job.kind) return;
+    if (!session || session.busy || session.faceDragging || session.kind !== job.kind) return;
     const sources = shapesRef.current.filter((shape) => session.ids.includes(shape.id));
     const run = ++solidModifierRunRef.current, controller = new AbortController();
     solidModifierAbortRef.current?.abort(); solidModifierAbortRef.current = controller;
@@ -11998,12 +12075,19 @@ export function CadverixEditor({
     <button type="button" aria-label={`Quick ${label}`} onClick={run} disabled={disabled}>{label}</button>
   );
   const edgeSelectionLocked = !edgeModifier?.prepared || edgeModifier.busy || edgeModifier.previewOnly;
+  const pushPocketAction = (
+    <button type="button" className="push-pocket-action" aria-label="Quick Push / pocket"
+      title="Choose a flat face, then drag the amber arrow"
+      onClick={() => openSolidModifier("face", pickedFace ?? undefined)}>
+      <ArrowUp size={19} aria-hidden="true" /> Push / pocket
+    </button>
+  );
   const selectionActions = !showQuickActions ? null : edgeModifier ? (
     <div className="edge-actions">
       <span>{edgeModifier.selectedEdgeIds.length} selected</span>
       {quickAction("All edges", selectAllEdges, edgeSelectionLocked || !modifierAvailableEdgeIds.length)}
       {quickAction("Clear", clearEdges, edgeSelectionLocked || !edgeModifier.selectedEdgeIds.length)}
-      {quickAction("Apply", applyEdgeModifier, !edgeModifier.preview || edgeModifier.busy || !!edgeModifier.error)}
+      {quickAction("Apply", applyEdgeModifier, !edgeModifier.preview || edgeModifier.busy || !!edgeModifier.error || edgeModifier.invalidAmount)}
       {quickAction("Cancel", cancelEdgeModifier)}
     </div>
   ) : selectedShapes.length > 1 ? <>
@@ -12016,16 +12100,16 @@ export function CadverixEditor({
     {quickAction("Duplicate", duplicateSelected)}
     {quickAction("Mirror", toggleMirrorMode)}
   </> : pickedFace ? <>
-    {quickAction("Push / pocket", () => openSolidModifier("face", pickedFace))}
+    {pushPocketAction}
     {quickAction("Lay flat", () => applyPickedFace(pickedFace, "shape", "flat"))}
     {quickAction("Pivot here", () => applyPickedFace(pickedFace, "shape", "pivot"))}
     {quickAction("Hole pattern", () => applyPickedFace(pickedFace, "shape", "holes"))}
     {quickAction("Back", () => { setPickedFace(null); setNotice("Face selection cleared"); })}
   </> : <>
+    {pushPocketAction}
     {quickAction("Pick face", () => { setFaceAction("actions"); setWorkplaneMode(true); setNotice("Click a face of the selected body"); })}
     {quickAction("Fillet", () => startEdgeModifier("fillet"))}
     {quickAction("Chamfer", () => startEdgeModifier("chamfer"))}
-    {quickAction("Push / pocket", () => openSolidModifier("face"))}
     {quickAction("Shell", () => showModelingTools("shell"))}
   </>;
 
@@ -12258,7 +12342,7 @@ export function CadverixEditor({
             onSelectSegment={(id) => {
               const segment = sketchProfile.segments.find((entry) => entry.id === id);
               if (sketchTool === "dimension" && segment?.kind && segment.kind !== "line") {
-                setNotice("Length dimensions currently apply to straight sketch lines");
+                setNotice("Choose a straight line, a complete circle or two endpoints");
                 return;
               }
               setSketchSelection({ kind: "segment", id });
@@ -12361,7 +12445,8 @@ export function CadverixEditor({
             practicalRuntimeReady={referenceGeometryRuntime !== null}
             theme={activeTheme}
             externalWorkspace={workspaceSettings}
-          shapes={solidModifier?.preview ? [...viewportShapes.filter((shape) => solidModifier.preview!.keepSource || !solidModifier.ids.includes(shape.id)), ...solidModifier.preview.shapes.map((shape) => ({ ...shape, locked: true }))] : patternPreview.length ? [...viewportShapes, ...patternPreview] : viewportShapes}
+          shapes={liveBox ? viewportShapes.map(shape => shape.id === liveBox.id ? liveBox : shape)
+            : solidModifier?.preview ? [...viewportShapes.filter((shape) => solidModifier.preview!.keepSource || !solidModifier.ids.includes(shape.id)), ...solidModifier.preview.shapes.map((shape) => ({ ...shape, locked: true }))] : patternPreview.length ? [...viewportShapes, ...patternPreview] : viewportShapes}
           selectedIds={selectedIds}
           alignMode={alignMode}
           alignAnchorId={effectiveAlignAnchorId}
@@ -12378,9 +12463,12 @@ export function CadverixEditor({
           showReferencePlanes={showReferencePlanes || selectedShapes.some((shape) => shape.kind === "constructionPlane")}
           faceTool={faceAction}
           pickedTriangles={showQuickActions ? pickedFace?.triangles : undefined}
-          facePicker={solidModifier?.kind === "face" && !solidModifier.busy && !solidModifier.preview ? {
-            shapeId: solidModifier.ids[0], faces: solidModifier.faces, selectedId: solidModifier.faceId,
-            direction: solidModifier.direction ?? "out", onPick: chooseModifierFace,
+          facePicker={solidModifier?.faceOptions ? {
+            shapeId: solidModifier.ids[0], faces: solidModifier.faces, options: solidModifier.faceOptions,
+            busy: solidModifier.busy, dragging: !!solidModifier.faceDragging, preview: !!solidModifier.preview || !!liveBox,
+            pending: !!solidModifier.livePreview && !solidModifier.error,
+            onDepth: (distance, dragging) => editFaceOptions({ depth: Math.abs(distance), direction: distance < 0 ? "in" : "out" }, dragging),
+            onPick: chooseModifierFace, onCancel: closeSolidModifier,
           } : undefined}
           selectionActions={selectionActions}
           facePivot={facePivot}
@@ -12430,6 +12518,10 @@ export function CadverixEditor({
            modifierEdges={viewportModifierEdges}
            selectedModifierEdgeIds={viewportSelectedEdgeIds}
           onModifierEdgeToggle={toggleModifierEdge}
+          edgeHandle={edgeModifier?.prepared && !edgeModifier.previewOnly ? {
+            kind: edgeModifier.kind, amount: edgeModifier.amount, min: MIN_EDGE_MODIFIER_AMOUNT, max: edgeModifierMaxAmount,
+            onChange: changeEdgeAmount, onCancel: cancelEdgeModifier,
+          } : undefined}
           challengeTutorial={challengeTutorial}
           onChallengeTutorialFinish={onChallengeTutorialFinish}
           resolvedTheme={resolvedTheme}
@@ -12438,8 +12530,9 @@ export function CadverixEditor({
         {toolbarMode === "geometry" && solidModifier ? <SolidModifierPanel
           key={`${solidModifier.kind}:${solidModifier.fingerprint}`} kind={solidModifier.kind} faces={solidModifier.faces} busy={solidModifier.busy} canApply={Boolean(solidModifier.preview)} error={solidModifier.error}
           previewInfo={solidModifier.preview ? `${solidModifier.preview.shapes.length} bodies · ${solidModifier.preview.shapes.reduce((sum, shape) => sum + (shape.importedMesh?.triangleCount ?? 0), 0).toLocaleString()} triangles. ${solidModifier.preview.warning ?? ""}` : undefined}
-          faceId={solidModifier.faceId} onFace={chooseModifierFace}
-          onChange={(direction) => setSolidModifier((current) => current ? { ...current, direction: direction ?? current.direction, preview: undefined, error: null } : current)}
+          faceOptions={solidModifier.faceOptions} onFace={chooseModifierFace} onFaceChange={editFaceOptions}
+          faceDragging={!!solidModifier.faceDragging} livePreview={!!solidModifier.livePreview}
+          onChange={() => setSolidModifier((current) => current ? { ...current, preview: undefined, error: null } : current)}
           onPreview={(job) => { void previewSolidModifier(job); }} onApply={applySolidModifier} onClose={closeSolidModifier}
         /> : null}
         {toolbarMode === "geometry" && modelingToolsOpen ? <ModelingTools
@@ -12558,11 +12651,11 @@ export function CadverixEditor({
           availableCount={modifierAvailableEdgeIds.length}
           busy={edgeModifier.busy}
           prepared={edgeModifier.prepared}
-          error={edgeModifier.error}
+          error={edgeModifier.invalidAmount ? `Enter a size from ${MIN_EDGE_MODIFIER_AMOUNT} to ${edgeModifierMaxAmount} mm` : edgeModifier.error}
           sizeAdjustment={edgeModifier.sizeAdjustment}
           skippedEdgeIds={edgeModifier.skippedEdgeIds}
           previewOnly={edgeModifier.previewOnly}
-          onAmountChange={(value) => setEdgeModifier((current) => current?.prepared ? { ...current, amount: Math.max(MIN_EDGE_MODIFIER_AMOUNT, Math.min(edgeModifierMaxAmount, value)), preview: null, busy: true, error: null, sizeAdjustment: null } : current)}
+          onAmountChange={changeEdgeAmount}
           onChamferAngleChange={(value) => setEdgeModifier((current) => current?.prepared ? { ...current, chamferAngle: Math.max(5, Math.min(85, value)), preview: null, busy: true, error: null, sizeAdjustment: null } : current)}
           onQualityChange={(quality) => setEdgeModifier((current) => current?.prepared ? { ...current, quality, preview: null, busy: true, error: null } : current)}
           onSharpAngleChange={(sharpAngle) => setEdgeModifier((current) => {
@@ -12659,34 +12752,6 @@ export function CadverixEditor({
         {compactDebugState}
       </pre>
     </div>
-  );
-}
-
-const sketchReferenceIcons = {
-  line: "sketch-tool-line.png",
-  bezier: "sketch-tool-bezier-curve.png",
-  smooth: "sketch-tool-smooth-curve.png",
-  select: "sketch-tool-select.png",
-  image: "sketch-tool-add-image.png",
-  refine: "sketch-tool-add-or-remove-points.png",
-  erase: "sketch-tool-erase.png",
-  measure: "sketch-tool-measure.png",
-  sketchTo3d: "sketch-tool-sketch-to-3d.png",
-  editSketchTo3d: "sketch-tool-edit-sketch-to-3d.png",
-} as const;
-
-type SketchReferenceIconName = keyof typeof sketchReferenceIcons;
-
-function SketchReferenceIcon({ name }: { name: SketchReferenceIconName }) {
-  return (
-    <img
-      aria-hidden="true"
-      className="sketch-reference-icon"
-      data-sketch-icon={name}
-      draggable={false}
-      src={`/assets/sketchforge/${sketchReferenceIcons[name]}`}
-      alt=""
-    />
   );
 }
 
@@ -13334,7 +13399,7 @@ function SecondaryToolbar({
   const visibilityTools = [
     {
       label: selectionHidden ? "Show selected" : "Hide selected",
-      icon: ToolbarHideSelectedIcon,
+      icon: selectionHidden ? Eye : ToolbarHideSelectedIcon,
       action: () => {
         setVisibilityOpen(false);
         onToggleHidden();
@@ -13356,8 +13421,8 @@ function SecondaryToolbar({
     { label: "3D pattern / array", icon: Grid2X2, action: () => onModelingTools("pattern"), enabled: hasSelection && geometryActionsEnabled },
     { label: "Face tools / rotation pivot", icon: RotateCw, action: () => onModelingTools("faces"), enabled: hasSelection && geometryActionsEnabled },
     { label: "Face hole pattern", icon: CircleDot, action: () => onModelingTools("holes"), enabled: canEdgeModify && geometryActionsEnabled },
-    { label: "Shell / hollow", icon: Square, action: () => onModelingTools("shell"), enabled: canEdgeModify && geometryActionsEnabled },
-    { label: "Modeling tools", icon: ToolbarDuplicateIcon, action: () => onModelingTools(), enabled: geometryActionsEnabled },
+    { label: "Shell / hollow", icon: ShellIcon, action: () => onModelingTools("shell"), enabled: canEdgeModify && geometryActionsEnabled },
+    { label: "Modeling tools", icon: Wrench, action: () => onModelingTools(), enabled: geometryActionsEnabled },
     { label: "Check clearance", icon: Ruler, action: () => onModelingTools("clearance"), enabled: geometryActionsEnabled },
     { label: "Snap to grid", icon: ToolbarSnapGridIcon, action: onSnap, enabled: hasSelection && geometryActionsEnabled },
     { label: "Chamfer", icon: ToolbarChamferIcon, action: onChamfer, enabled: canEdgeModify && geometryActionsEnabled, active: edgeModifierKind === "chamfer" },
@@ -13598,7 +13663,7 @@ function SecondaryToolbar({
         <div className="toolbar-section" data-tool-group="modify">
           <div className="toolbar-section-label">Modify</div>
           <div className="toolbar-section-tools">{MODIFY_TOOL_GROUPS.map((group) => <ToolbarToolMenu
-            key={group.label} label={group.label} icon={{ Transform: ToolbarAlignIcon, Shape: ToolbarChamferIcon, Print: ToolbarBodiesSplitIcon, Mesh: TriangleIcon }[group.label]}
+            key={group.label} label={group.label} icon={{ Transform: ToolbarAlignIcon, Shape: ToolbarChamferIcon, Print: Printer, Mesh: TriangleIcon }[group.label]}
             tools={group.tools.map((label) => modifyTools.find((tool) => tool.label === label)!)}
             open={modifyMenu === group.label}
             onOpenChange={(open) => {
@@ -13675,39 +13740,28 @@ function SecondaryToolbar({
                   <div className="toolbar-section-label">Draw</div>
                   <div className="toolbar-section-tools">
                     <button className={`toolbar-icon sketch-tool-icon ${sketchTool === "line" ? "active" : ""}`} type="button" aria-label="Line" title="Line" onClick={() => onSketchTool("line")}>
-                      <SketchReferenceIcon name="line" />
+                      <SketchLineIcon />
                     </button>
                     <button className={`toolbar-icon sketch-tool-icon ${sketchTool === "bezier" ? "active" : ""}`} type="button" aria-label="Bezier Curve" title="Bézier Curve — drag points to set tangent handles" onClick={() => onSketchTool("bezier")}>
-                      <svg viewBox="0 0 40 40" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                        <path d="M6 30 12 6 M28 34 34 10" strokeWidth="1" strokeDasharray="2 2" />
-                        <path d="M6 30 C12 6 28 34 34 10" />
-                        <circle cx="6" cy="30" r="3" fill="var(--panel)" /><circle cx="34" cy="10" r="3" fill="var(--panel)" />
-                        <rect x="10" y="4" width="4" height="4" fill="var(--panel)" /><rect x="26" y="32" width="4" height="4" fill="var(--panel)" />
-                      </svg>
+                      <Spline />
                     </button>
                     <button className={`toolbar-icon sketch-tool-icon ${sketchTool === "arc-three-point" ? "active" : ""}`} type="button" aria-label="Three-point Arc" title="Three-point Arc — start, end, then height / bulge" onClick={() => onSketchTool("arc-three-point")}>
-                      <svg viewBox="0 0 40 40" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                        <path d="M6 28 A14 14 0 0 1 34 28" />
-                        <circle cx="6" cy="28" r="3" fill="var(--panel)" /><circle cx="34" cy="28" r="3" fill="var(--panel)" /><circle cx="20" cy="14" r="3" fill="var(--panel)" />
-                      </svg>
+                      <SketchArcIcon />
                     </button>
                     <button className={`toolbar-icon sketch-tool-icon ${sketchTool === "smooth" ? "active" : ""}`} type="button" aria-label="Smooth Curve" title="Smooth Curve" onClick={() => onSketchTool("smooth")}>
-                      <SketchReferenceIcon name="smooth" />
+                      <Waves />
                     </button>
                     <button className={`toolbar-icon sketch-tool-icon ${sketchTool === "circle-center" ? "active" : ""}`} type="button" aria-label="Center Point Circle" title="Center Point Circle" onClick={() => onSketchTool("circle-center")}>
                       <CircleDot aria-hidden="true" />
                     </button>
                     <button className={`toolbar-icon sketch-tool-icon ${sketchTool === "circle-diameter" ? "active" : ""}`} type="button" aria-label="Two Point Circle" title="Two Point Circle" onClick={() => onSketchTool("circle-diameter")}>
-                      <Circle aria-hidden="true" />
+                      <SketchDiameterIcon />
                     </button>
                     <button className={`toolbar-icon sketch-tool-icon ${sketchTool === "rect-corner" ? "active" : ""}`} type="button" aria-label="Corner Rectangle" title="Corner Rectangle" onClick={() => onSketchTool("rect-corner")}>
                       <Square aria-hidden="true" />
                     </button>
                     <button className={`toolbar-icon sketch-tool-icon ${sketchTool === "rect-center" ? "active" : ""}`} type="button" aria-label="Center Rectangle" title="Center Rectangle" onClick={() => onSketchTool("rect-center")}>
-                      <svg viewBox="0 0 40 40" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
-                        <rect x="5" y="9" width="30" height="22" rx="2" />
-                        <circle cx="20" cy="20" r="3" fill="currentColor" stroke="none" />
-                      </svg>
+                      <SketchCenterRectangleIcon />
                     </button>
                     <button className={`toolbar-icon sketch-tool-icon ${sketchTool === "poly-inscribed" || sketchTool === "poly-circumscribed" || sketchTool === "poly-edge" ? "active" : ""}`} type="button" aria-label="Polygon" title="Polygon" onClick={() => onSketchTool("poly-inscribed")}>
                       <Hexagon aria-hidden="true" />
@@ -13721,9 +13775,9 @@ function SecondaryToolbar({
                   <div className="toolbar-section" data-tool-group="modify">
                     <div className="toolbar-section-label">Sides</div>
                     <div className="toolbar-section-tools" style={{ alignItems: "center", gap: 4 }}>
-                      <button type="button" className="toolbar-icon sketch-tool-icon" onClick={() => onSketchPolygonSidesChange(Math.max(3, sketchPolygonSides - 1))} title="Fewer sides">-</button>
+                      <button type="button" className="toolbar-icon sketch-tool-icon" onClick={() => onSketchPolygonSidesChange(Math.max(3, sketchPolygonSides - 1))} title="Fewer sides"><Minus /></button>
                       <span style={{ fontSize: 12, minWidth: 20, textAlign: "center" }}>{sketchPolygonSides}</span>
-                      <button type="button" className="toolbar-icon sketch-tool-icon" onClick={() => onSketchPolygonSidesChange(Math.min(24, sketchPolygonSides + 1))} title="More sides">+</button>
+                      <button type="button" className="toolbar-icon sketch-tool-icon" onClick={() => onSketchPolygonSidesChange(Math.min(24, sketchPolygonSides + 1))} title="More sides"><Plus /></button>
                     </div>
                   </div>
                 ) : null}
@@ -13776,7 +13830,7 @@ function SecondaryToolbar({
                   <div className="toolbar-section-label">Clipboard</div>
                   <div className="toolbar-section-tools">
                     <button className="toolbar-icon" type="button" aria-label="Sketch copy" title="Copy sketch selection" disabled={!sketchHasSelection} onClick={() => onSketchClipboard("copy")}><ToolbarCopyIcon /></button>
-                    <button className="toolbar-icon" type="button" aria-label="Sketch cut" title="Cut sketch selection" disabled={!sketchHasSelection} onClick={() => onSketchClipboard("cut")}><ToolbarSplitIcon /></button>
+                    <button className="toolbar-icon" type="button" aria-label="Sketch cut" title="Cut sketch selection" disabled={!sketchHasSelection} onClick={() => onSketchClipboard("cut")}><Scissors /></button>
                     <button className="toolbar-icon" type="button" aria-label="Sketch paste" title="Paste sketch selection" onClick={() => onSketchClipboard("paste")}><ToolbarPasteIcon /></button>
                     <button className="toolbar-icon" type="button" aria-label="Sketch duplicate" title="Duplicate sketch selection" disabled={!sketchHasSelection} onClick={() => onSketchClipboard("duplicate")}><ToolbarDuplicateIcon /></button>
                   </div>
@@ -13785,7 +13839,7 @@ function SecondaryToolbar({
                   <div className="toolbar-section-label">Select</div>
                   <div className="toolbar-section-tools">
                     <button className={`toolbar-icon sketch-tool-icon ${sketchTool === "select" ? "active" : ""}`} type="button" aria-label="Select" title="Select" onClick={() => onSketchTool("select")}>
-                      <SketchReferenceIcon name="select" />
+                      <MousePointer2 />
                     </button>
                     <button
                       className={`toolbar-icon sketch-tool-icon ${sketchTool === "select" ? "" : "disabled"}`}
@@ -13795,13 +13849,13 @@ function SecondaryToolbar({
                       onClick={onSketchImage}
                       disabled={sketchTool !== "select"}
                     >
-                      <SketchReferenceIcon name="image" />
+                      <ImagePlus />
                     </button>
                     <button className={`toolbar-icon sketch-tool-icon ${sketchTool === "refine" ? "active" : ""}`} type="button" aria-label="Add or Remove Points" title="Add or Remove Points" onClick={() => onSketchTool("refine")}>
-                      <SketchReferenceIcon name="refine" />
+                      <VectorSquare />
                     </button>
                     <button className={`toolbar-icon sketch-tool-icon ${sketchTool === "erase" ? "active" : ""}`} type="button" aria-label="Erase" title="Erase" onClick={() => onSketchTool("erase")}>
-                      <SketchReferenceIcon name="erase" />
+                      <Eraser />
                     </button>
                   </div>
                 </div>
@@ -13849,13 +13903,15 @@ function SecondaryToolbar({
                   <div className="toolbar-section-label">Inspect</div>
                   <div className="toolbar-section-tools">
                     <button className={`toolbar-icon sketch-tool-icon ${sketchTool === "repair" ? "active" : ""}`} type="button" aria-label="Repair Sketch" aria-pressed={sketchTool === "repair"} title="Repair Sketch — inspect open endpoints and possible gaps" onClick={() => onSketchTool("repair")}>
-                      <ScanLine aria-hidden="true" />
+                      <ScanSearch aria-hidden="true" />
                     </button>
-                    <button className={`toolbar-icon sketch-tool-icon ${sketchTool === "dimension" ? "active" : ""}`} type="button" aria-label="Dimension" title="Add driving dimension" onClick={() => onSketchTool("dimension")}>
+                    <button className="toolbar-icon sketch-size-tool" type="button" aria-pressed={sketchTool === "dimension"} title="Smart Dimension — set a size and save it with the sketch" onClick={() => onSketchTool("dimension")}>
+                      <SmartDimensionIcon />
+                      Smart Dimension
+                    </button>
+                    <button className="toolbar-icon sketch-size-tool temporary" type="button" aria-pressed={sketchTool === "measure"} title="Measure — check a temporary distance without changing geometry" onClick={() => onSketchTool("measure")}>
                       <Ruler aria-hidden="true" />
-                    </button>
-                    <button className={`toolbar-icon sketch-tool-icon ${sketchTool === "measure" ? "active" : ""}`} type="button" aria-label="Measure" title="Measure" onClick={() => onSketchTool("measure")}>
-                      <SketchReferenceIcon name="measure" />
+                      Measure
                     </button>
                   </div>
                 </div>
@@ -13887,7 +13943,7 @@ function SecondaryToolbar({
                       aria-expanded={sketchCreateOpen}
                       onClick={() => setSketchCreateOpen((open) => !open)}
                     >
-                      <SketchReferenceIcon name="sketchTo3d" />
+                      <Box />
                       <span>Sketch to 3D</span>
                       <ToolbarCaretDownIcon className="sketch-create-menu-chevron" />
                     </button>
@@ -13909,7 +13965,7 @@ function SecondaryToolbar({
                     ) : null}
                   </div>
                   <button className={`sketch-command-button ${canEditSketch ? "" : "disabled"}`} type="button" aria-label="Edit Sketch to 3D" title="Edit Sketch to 3D" onClick={onEditSketch} disabled={!canEditSketch}>
-                    <SketchReferenceIcon name="editSketchTo3d" />
+                    <SquarePen />
                     <span>Edit</span>
                   </button>
                   <button className={`sketch-command-button ${workplaneMode ? "active" : ""}`} type="button" aria-label="Workplane" title="Construction planes" aria-pressed={workplaneMode} onClick={onWorkplaneTool}>
